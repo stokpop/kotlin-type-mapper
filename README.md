@@ -4,15 +4,18 @@ Scans Kotlin source files in a Gradle or Maven project and extracts a semantic A
 
 Analysis uses the Kotlin **K1 analysis API** (embedded compiler internals: `KotlinCoreEnvironment`, `TopDownAnalyzerFacadeForJVM`) so types are fully resolved, including generics and nullability. A reflection-based type hierarchy is built at analysis time so polymorphic queries work correctly.
 
-> **K1 vs K2 note:** The project compiles with Kotlin 2.x (K2 compiler) but the *analysis pipeline* used internally is the K1 API, which is deprecated in 2.x in favour of the [K2 Analysis API](https://kotlin.github.io/analysis-api/) (`KaSession`/`analyze{}`). The K1 API still ships in `kotlin-compiler-embeddable` 2.x and is intentionally kept until a dedicated migration is done.
+> **K1 vs K2 note:** The project compiles with Kotlin 2.x (K2 compiler) but the *analysis pipeline* used internally is the K1 API, which is deprecated in 2.x in favour of the [K2 Analysis API](https://kotlin.github.io/analysis-api/) (`KaSession`/`analyze{}`). The K1 API still ships in `kotlin-compiler-embeddable` 2.x and is intentionally kept until a dedicated migration is done. The Kotlin version is pinned to 2.4.10: from 2.4.20 the K1 API is an opt-in error.
+
+> **Engine note:** the analysis engine is an implementation detail behind the public API (`KotlinTypeMapper`, the `analyzeKotlin*` functions and the model). The `kotlin-type-mapper-analyzer` library has no compiler dependency. The engine is embedded in it as one self-contained jar and runs in a private classloader, so it cannot clash with classes of the application that uses the library. See [Engine packaging](#engine-packaging) and [DESIGN.md](DESIGN.md) section 4.
 
 ## Subprojects
 
 | Module | Artifact | Purpose |
 |---|---|---|
 | `:model` | `kotlin-type-mapper-model` | Data model, JSON I/O, query extensions, signature matcher |
-| `:analyzer` | `kotlin-type-mapper-analyzer` | Compiler integration, PSI visitors, classpath resolution |
-| `:cli` | *(shadow jar)* | Command-line tool (`analyze`, `load`, `query`) |
+| `:engine` | *(not published on its own)* | The analysis engine: compiler integration, PSI visitors, reflection type hierarchy. Built as one shaded jar that is embedded in `:analyzer` |
+| `:analyzer` | `kotlin-type-mapper-analyzer` | Public library: `KotlinTypeMapper`, `analyzeKotlin*`, classpath resolution. Loads the embedded engine |
+| `:cli` | *(shadow jar)* | Command-line tool (`analyze`, `load`, `query`). Uses the engine in-process |
 
 ## Build
 
@@ -299,6 +302,30 @@ ast.resolveTypeAlias("com.example.MyDog")              // -> "com.example.Dog" (
 ast.typeAliasChainOf("com.example.A")                  // -> ["com.example.A", "com.example.B", "kotlin.String"]
 ```
 
+### Engine packaging
+
+`kotlin-type-mapper-analyzer` depends only on the model, the Kotlin standard library and kotlinx.serialization. The analysis engine (`kotlin-compiler-embeddable`, the scripting jar and their libraries, about 67 MB) is not a dependency: it is a resource inside the analyzer jar, which makes the analyzer jar about 61 MB. Its classes are therefore never on the classpath of your application, and cannot shadow classes of a host such as an IDE platform that has its own Kotlin plugin and coroutines (for example `KotlinFileType`, `kotlinx.coroutines` or the scripting classes).
+
+How an analysis runs:
+
+- **Engine classes already on the classpath** (the command-line tool, engine tests): the analysis runs in-process.
+- **Otherwise** (the normal case for the library): the embedded engine is extracted once and loaded in a private classloader whose only parent is the JDK. The result crosses the boundary as JSON and is parsed with your copy of the model classes.
+- The first isolated analysis in a JVM extracts the engine to `<java.io.tmpdir>/kotlin-type-mapper-engine/<content hash>/engine.jar`. Later runs and other processes reuse it. Old versions are not cleaned up automatically.
+
+System properties:
+
+| Property | Effect |
+|---|---|
+| `typemapper.isolated=true` | Always use the private classloader, even if the engine classes are visible |
+| `typemapper.engine.classpath=<path>` | Use these jars or directories as the engine instead of the embedded one (path-separated) |
+| `typemapper.engine.cache=<dir>` | Directory for the extracted engine, instead of the temp directory |
+
+`IsolatedEngine` is a public class for callers that want to control the engine's lifecycle (`close()` releases the classloader). The functions `KotlinTypeMapper.fromSources` and `fromPaths`, and `analyzeKotlin*`, choose the mode as described above and keep their signatures.
+
+The helpers `extractDeclarations`, `extractCallSites`, `extractUnresolvedReferences`, `toTypeAst` and `toFqString` exposed compiler types and are no longer part of the public API.
+
+Not yet verified: running inside a real IDE or application server. A host that provides its own `org.jetbrains.kotlin.idea.KotlinFileType` is covered by a simulated host in the tests.
+
 ## Output format
 
 ```json
@@ -385,15 +412,20 @@ Each type argument has:
 
 | File | Module | Role |
 |---|---|---|
-| `AstModel.kt` | `:model` | Data model (`TypedAst`, `FileAst`, `DeclarationAst`, `CallSiteAst`, …) |
+| `AstModel.kt` | `:model` | Data model (`TypedAst`, `FileAst`, `DeclarationAst`, `CallSiteAst`, `TypeAst`, ...) |
 | `TypedAstJson.kt` | `:model` | JSON serialisation / deserialisation |
-| `TypedAstQuery.kt` | `:model` | Query extensions (`callsMatching`, `implementorsOf`, …) |
-| `SignatureMatcher.kt` | `:model` | Pattern-based call-site matching |
-| `KotlinAnalyzer.kt` | `:analyzer` | Compiler setup, semantic analysis, entry point |
-| `DeclarationExtractor.kt` | `:analyzer` | PSI visitor for declarations and annotations |
-| `CallSiteExtractor.kt` | `:analyzer` | PSI visitor for call sites and property reads |
-| `ReflectionTypeHierarchy.kt` | `:analyzer` | Reflection-based type hierarchy builder |
+| `TypedAstAccessors.kt`, `TypedAstCallQueries.kt`, `TypedAstHierarchyQueries.kt`, `TypedAstTypeAliasQueries.kt` | `:model` | Query extensions (`callsMatching`, `implementorsOf`, `expandAlias`, ...) |
+| `SignatureMatcher.kt`, `TypeNameUtils.kt` | `:model` | Pattern-based call-site matching, Java/Kotlin name mapping |
+| `KotlinTypeMapper.kt`, `AnalyzerApi.kt` | `:analyzer` | Public facade (`fromPaths`, `fromSources`, `analyzeKotlin*`) |
+| `EngineAccess.kt` | `:analyzer` | Chooses in-process or isolated execution |
+| `IsolatedEngine.kt`, `EmbeddedEngine.kt` | `:analyzer` | Private classloader, extraction of the embedded engine |
 | `ClasspathResolver.kt` | `:analyzer` | Resolves Gradle/Maven runtime classpath |
+| `EngineEntry.kt` | `:engine` | Entry point called by the analyzer; returns the result as JSON |
+| `KotlinAnalyzer.kt` | `:engine` | Compiler setup, semantic analysis, entry points |
+| `DeclarationExtractor.kt` | `:engine` | PSI visitor for declarations and annotations |
+| `CallSiteExtractor.kt` | `:engine` | PSI visitor for call sites and property reads |
+| `TypeRenderer.kt` | `:engine` | Converts compiler types to `TypeAst` |
+| `ReflectionTypeHierarchy.kt` | `:engine` | Reflection-based type hierarchy builder |
 | `TypeMapper.kt` | `:cli` | Clikt 5 CLI (`analyze`, `load`, `query`) |
 
 ## Tests
