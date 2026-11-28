@@ -75,34 +75,76 @@ used as a map key:
 Without stripping `?`, `typeHierarchy["kotlin.collections.List?"]` would be `null` and BFS
 would find no supertypes for nullable types.
 
-## 4. K1 vs K2 analysis API
+## 4. Analysis engine
 
-### Why K1 is used
+### K1 analysis API
 
-The analyzer uses the **K1 analysis API** (`KotlinCoreEnvironment`, `TopDownAnalyzerFacadeForJVM`,
-`CliBindingTrace`) — the programmatic compiler internals from the pre-2.x Kotlin compiler.
+The engine uses the **K1 analysis API** (`KotlinCoreEnvironment`, `TopDownAnalyzerFacadeForJVM`,
+`CliBindingTrace`), the programmatic compiler internals from `kotlin-compiler-embeddable`. The project
+itself compiles with Kotlin 2.x (K2 compiler), but the analysis pipeline invoked at runtime is K1.
 
-The project itself compiles with Kotlin 2.x (K2 compiler), but the *analysis pipeline* invoked
-at runtime is still K1.
+The K1 API is marked `@K1Deprecation` in `kotlin-compiler-embeddable` 2.x. Kotlin 2.4.20 already turns
+its use into an opt-in error, so the Kotlin version is pinned to 2.4.10. The K2 Analysis API
+(`KaSession` / `analyze {}`) is a different programming model; it can replace this engine because the
+public API does not expose it (see below). The model (`TypedAst`, `TypeHierarchy`, `SignatureMatcher`,
+the queries) is independent of the engine, and a replacement engine must produce the same `TypedAst`
+for the same input: the tests and a reference corpus act as the conformance suite.
 
-### Why not K2
+### Embedded engine
 
-The K2 Analysis API (`KaSession` / `analyze {}`) is a significantly different programming model:
-it is session-scoped, requires an IDE platform project context, and has a substantially
-different API surface. Migrating to K2 is a non-trivial task that can be done independently
-of the rest of the project.
+The engine lives in its own module, `:engine` (package `nl.stokpop.typemapper.engine`), which is built
+as one shaded jar (engine, model, Kotlin standard library, compiler and its libraries, about 67 MB).
+The published `:analyzer` artifact does not depend on any of it. It embeds the shaded jar as the resource
+`ktm-engine/engine.jar` and depends only on the model, the Kotlin standard library and
+kotlinx.serialization. The helpers that expose compiler types (`extractDeclarations`,
+`extractCallSites`, `extractUnresolvedReferences`, `toTypeAst`, `toFqString`) belong to the engine and are
+not public API of the analyzer.
 
-The K1 API is marked `@K1Deprecation` (deprecated, not removed) in `kotlin-compiler-embeddable`
-2.x and continues to work correctly. It is intentionally retained until a dedicated K2
-migration is done.
+Reason: a consumer that has the compiler, scripting and coroutines jars on one flat classpath next to a
+host platform gets the host's classes shadowed (PMD-Intellij issue 346: `limitedParallelism`,
+`KotlinFileType`, `isNonScript`). The compiler relocates `com.intellij`, but not `org.jetbrains.kotlin.idea`,
+the scripting classes or coroutines. A nested jar is only bytes to the host's classloader, so nothing of
+the engine is visible to the consumer.
 
-### Migration path
+Execution (`EngineAccess`):
 
-When migrating to K2:
-- Replace `KotlinCoreEnvironment` + `TopDownAnalyzerFacadeForJVM` with `KtAnalysisSession` / `analyze {}`.
-- Replace `BindingContext` lookups with `KaSession` symbol APIs.
-- The rest of the model (`TypedAst`, `TypeHierarchy`, `SignatureMatcher`) is independent and
-  should not need changes.
+1. If `typemapper.isolated=true`, or the engine entry class is not visible to the analyzer's own
+   classloader, the analysis is isolated (`IsolatedEngine`).
+2. Otherwise it runs in-process (the command-line tool, engine tests).
+
+Isolated execution:
+
+- `EmbeddedEngine` copies the resource to a temporary file while computing its SHA-256, then moves it
+  atomically to `<cache>/<first 16 hex>/engine.jar` unless that exists. The cache is
+  `<java.io.tmpdir>/kotlin-type-mapper-engine` or `-Dtypemapper.engine.cache`. Nothing cleans old
+  versions. A different engine location can be given with `-Dtypemapper.engine.classpath`.
+- `IsolatedEngine` loads the jar with a `URLClassLoader` whose only parent is
+  `ClassLoader.getPlatformClassLoader()`, so a host's classes are never delegated to.
+- Both modes call `EngineEntry` reflectively; its signatures use JDK types only. The result crosses the
+  boundary as a JSON string (`TypedAstJson`) and is parsed with the caller's model classes. JDK
+  exceptions of the analysis are rethrown as they are, other failures are wrapped.
+
+How it is tested:
+
+- The normal `:analyzer` tests run like a consumer, without the engine on the classpath, and assert that
+  no compiler, scripting, coroutines or `com.intellij` class is visible (`ConsumerClasspathTest`).
+- A second suite (`engineOnClasspathTest`) has the engine on the classpath: it compares in-process and
+  isolated JSON byte for byte, and simulates a host that provides its own
+  `org.jetbrains.kotlin.idea.KotlinFileType` (a stub compiled in the test, resolved parent-first). The
+  in-process engine fails there with the `ClassCastException` of issue 346; the isolated one produces
+  identical output.
+- The command-line tool's output equals the output of the previous single-module build, byte for byte, on
+  three real code bases (ktm itself without the files added by the split, resilience4j, memory-check),
+  in-process and isolated.
+
+Limits and not verified:
+
+- No test in a real IDE yet.
+- The JSON hop and the second copy of the engine in memory cost time and heap; not measured on large
+  projects.
+- The analyzer jar is about 61 MB: this packaging does not make the engine smaller.
+- After an analysis the engine may leave non-daemon threads of the compiler's application layer alive;
+  callers that rely on the JVM ending on its own must call `System.exit`. Not measured for the K1 engine.
 
 ## 5. TypeAst: structured type representation
 

@@ -130,5 +130,13 @@ class KotlinTypeMapper(
                 sourceFiles.map { it.toFile() },
                 classpathJars.map { it.toFile() },
             )
+
+        /**
+         * System property that forces the analysis to run in an [IsolatedEngine] (a private
+         * classloader) even when the engine classes are visible to the caller. Without it the
+         * engine runs in-process when it is on the classpath and isolated otherwise, which is the
+         * normal case for the library.
+         */
+        const val ISOLATED_PROPERTY = "typemapper.isolated"
     }
 }
