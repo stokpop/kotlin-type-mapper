@@ -17,20 +17,17 @@ package nl.stokpop.typemapper.analyzer
 
 import nl.stokpop.typemapper.model.TypedAst
 import java.io.File
-import nl.stokpop.typemapper.engine.analyzeKotlinFileList as engineAnalyzeKotlinFileList
-import nl.stokpop.typemapper.engine.analyzeKotlinProject as engineAnalyzeKotlinProject
-import nl.stokpop.typemapper.engine.analyzeKotlinSources as engineAnalyzeKotlinSources
 
 /**
  * Convenience overload: discovers all `.kt` files under [sourceRoot] and analyses them.
  * Use the other overload to analyse a specific subset of files.
  */
 fun analyzeKotlinProject(sourceRoot: File, extraClasspath: List<File> = emptyList()): TypedAst =
-    engineAnalyzeKotlinProject(sourceRoot, extraClasspath)
+    EngineAccess.analyzeProject(sourceRoot, extraClasspath)
 
 /** Runs semantic analysis on all [files] under [sourceRoot], returning a [TypedAst]. */
 fun analyzeKotlinProject(files: List<File>, sourceRoot: File, extraClasspath: List<File> = emptyList()): TypedAst =
-    engineAnalyzeKotlinProject(files, sourceRoot, extraClasspath)
+    EngineAccess.analyzeProjectFiles(files, sourceRoot, extraClasspath)
 
 /**
  * Analyses an explicit list of Kotlin source [files] on disk without requiring a common source root.
@@ -38,11 +35,11 @@ fun analyzeKotlinProject(files: List<File>, sourceRoot: File, extraClasspath: Li
  * `TypedAst.resolveAbsolutePath` to reconstruct the full path.
  */
 fun analyzeKotlinFileList(files: List<File>, extraClasspath: List<File> = emptyList()): TypedAst =
-    engineAnalyzeKotlinFileList(files, extraClasspath)
+    EngineAccess.analyzeFileList(files, extraClasspath)
 
 /**
  * Analyses Kotlin source code provided entirely in memory as a map of file name to source content
  * (e.g. `mapOf("Foo.kt" to "class Foo")`).
  */
 fun analyzeKotlinSources(sources: Map<String, String>, extraClasspath: List<File> = emptyList()): TypedAst =
-    engineAnalyzeKotlinSources(sources, extraClasspath)
+    EngineAccess.analyzeSources(sources, extraClasspath)
