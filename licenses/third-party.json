@@ -1,0 +1,214 @@
+{
+  "reviewedAgainstKotlin": "2.4.10",
+  "about": "Third-party code that the Kotlin compiler jars bundle (often relocated under org/jetbrains/kotlin/) and that ends up in the engine jar. The jars carry no version metadata for these libraries, so no versions are recorded. Apache-2.0 components are covered by the project LICENSE. Sources of the licence texts: the Kotlin repository (license/README.md and license/third_party at the reviewed tag) and the upstream repositories.",
+  "components": [
+    {
+      "name": "IntelliJ Platform (as bundled in the Kotlin compiler)",
+      "license": "Apache-2.0",
+      "url": "https://github.com/JetBrains/intellij-community",
+      "packages": [
+        "org/jetbrains/kotlin/com/intellij/"
+      ],
+      "noticeText": "intellij-NOTICE.txt"
+    },
+    {
+      "name": "Guava",
+      "license": "Apache-2.0",
+      "url": "https://github.com/google/guava",
+      "packages": [
+        "org/jetbrains/kotlin/com/google/common/"
+      ]
+    },
+    {
+      "name": "fastutil",
+      "license": "Apache-2.0",
+      "url": "https://github.com/vigna/fastutil",
+      "packages": [
+        "org/jetbrains/kotlin/it/unimi/"
+      ]
+    },
+    {
+      "name": "Aalto XML",
+      "license": "Apache-2.0",
+      "url": "https://github.com/FasterXML/aalto-xml",
+      "packages": [
+        "org/jetbrains/kotlin/com/fasterxml/aalto/"
+      ]
+    },
+    {
+      "name": "OpenTelemetry Java API",
+      "license": "Apache-2.0",
+      "url": "https://github.com/open-telemetry/opentelemetry-java",
+      "packages": [
+        "org/jetbrains/kotlin/io/opentelemetry/"
+      ]
+    },
+    {
+      "name": "Vavr",
+      "license": "Apache-2.0",
+      "url": "https://github.com/vavr-io/vavr",
+      "packages": [
+        "org/jetbrains/kotlin/io/vavr/"
+      ]
+    },
+    {
+      "name": "kotlinx.collections.immutable",
+      "license": "Apache-2.0",
+      "url": "https://github.com/Kotlin/kotlinx.collections.immutable",
+      "packages": [
+        "org/jetbrains/kotlin/kotlinx/collections/immutable/"
+      ]
+    },
+    {
+      "name": "lz4-java",
+      "license": "Apache-2.0",
+      "url": "https://github.com/lz4/lz4-java",
+      "packages": [
+        "org/jetbrains/kotlin/net/jpountz/"
+      ],
+      "note": "Includes native libraries."
+    },
+    {
+      "name": "StreamEx",
+      "license": "Apache-2.0",
+      "url": "https://github.com/amaembo/streamex",
+      "packages": [
+        "org/jetbrains/kotlin/one/util/streamex/"
+      ]
+    },
+    {
+      "name": "Jansi",
+      "license": "Apache-2.0",
+      "url": "https://github.com/fusesource/jansi",
+      "packages": [
+        "org/jetbrains/kotlin/org/fusesource/jansi/"
+      ],
+      "note": "Includes native libraries."
+    },
+    {
+      "name": "javax.inject",
+      "license": "Apache-2.0",
+      "url": "https://repo1.maven.org/maven2/javax/inject/javax.inject/1/javax.inject-1.pom",
+      "packages": [
+        "org/jetbrains/kotlin/javax/inject/"
+      ]
+    },
+    {
+      "name": "Apache log4j 1.x (subset)",
+      "license": "Apache-2.0",
+      "url": "https://github.com/apache/logging-log4j1",
+      "packages": [
+        "org/jetbrains/kotlin/org/apache/log4j/"
+      ],
+      "noticeText": "log4j-NOTICE.txt"
+    },
+    {
+      "name": "Kotlin standard library, parts derived from GWT",
+      "license": "Apache-2.0",
+      "url": "https://github.com/JetBrains/kotlin/blob/v2.4.10/license/README.md",
+      "packages": [
+        "kotlin/collections/"
+      ]
+    },
+    {
+      "name": "ANTLR 4 runtime",
+      "license": "BSD-3-Clause",
+      "url": "https://github.com/antlr/antlr4",
+      "packages": [
+        "org/jetbrains/kotlin/org/antlr/"
+      ],
+      "licenseText": "antlr4-runtime-BSD-3-Clause.txt"
+    },
+    {
+      "name": "Stax2 API",
+      "license": "BSD-2-Clause",
+      "url": "https://github.com/FasterXML/stax2-api",
+      "packages": [
+        "org/jetbrains/kotlin/org/codehaus/stax2/"
+      ],
+      "licenseText": "stax2-api-BSD-2-Clause.txt"
+    },
+    {
+      "name": "JLine",
+      "license": "BSD-3-Clause",
+      "url": "https://github.com/jline/jline3",
+      "packages": [
+        "org/jetbrains/kotlin/org/jline/"
+      ],
+      "licenseText": "jline-BSD-3-Clause.txt"
+    },
+    {
+      "name": "JDOM",
+      "license": "JDOM licence (BSD-style)",
+      "url": "https://github.com/hunterhacker/jdom",
+      "packages": [
+        "org/jetbrains/kotlin/org/jdom/"
+      ],
+      "licenseText": "jdom.txt"
+    },
+    {
+      "name": "PicoContainer",
+      "license": "BSD (BSD-style)",
+      "url": "https://github.com/picocontainer/picocontainer",
+      "packages": [
+        "org/jetbrains/kotlin/org/picocontainer/"
+      ],
+      "licenseText": "picocontainer-BSD.txt"
+    },
+    {
+      "name": "ASM",
+      "license": "BSD-3-Clause",
+      "url": "https://asm.ow2.io/",
+      "packages": [
+        "org/jetbrains/org/objectweb/asm/"
+      ],
+      "licenseText": "asm-BSD-3-Clause.txt"
+    },
+    {
+      "name": "Protocol Buffers (patched copy)",
+      "license": "BSD-3-Clause",
+      "url": "https://github.com/protocolbuffers/protobuf",
+      "packages": [
+        "org/jetbrains/kotlin/protobuf/"
+      ],
+      "licenseText": "protobuf-BSD-3-Clause.txt"
+    },
+    {
+      "name": "ANTLR JavaScript grammar (derived code)",
+      "license": "MIT",
+      "url": "https://github.com/antlr/grammars-v4",
+      "packages": [
+        "org/jetbrains/kotlin/js/parser/antlr/"
+      ],
+      "licenseText": "antlr-js-grammar-MIT.txt"
+    },
+    {
+      "name": "Dart compiler JavaScript AST (derived code)",
+      "license": "BSD-3-Clause",
+      "url": "https://github.com/dart-lang/sdk",
+      "packages": [
+        "org/jetbrains/kotlin/js/backend/ast/"
+      ],
+      "licenseText": "dart-BSD-3-Clause.txt"
+    },
+    {
+      "name": "Rhino (derived code, via GWT)",
+      "license": "NPL-1.1",
+      "url": "https://github.com/mozilla/rhino",
+      "packages": [
+        "org/jetbrains/kotlin/js/parser/ErrorReporter"
+      ],
+      "licenseText": "rhino-NPL-1.1.txt",
+      "note": "File-level copyleft. The source of these files is in the Kotlin repository: https://github.com/JetBrains/kotlin/tree/v2.4.10/js/js.parser/src/org/jetbrains/kotlin/js/parser"
+    },
+    {
+      "name": "ThreeTenBP (derived code in the Kotlin standard library)",
+      "license": "BSD-3-Clause",
+      "url": "https://github.com/ThreeTen/threetenbp",
+      "packages": [
+        "kotlin/time/"
+      ],
+      "licenseText": "threetenbp-BSD-3-Clause.txt"
+    }
+  ]
+}

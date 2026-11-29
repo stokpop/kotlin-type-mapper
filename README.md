@@ -440,4 +440,12 @@ See [RELEASE.md](RELEASE.md) for full release instructions.
 
 ## License
 
-Apache 2.0 — see [LICENSE](LICENSE).
+Apache 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+Every distributed jar (`model`, `analyzer`, the shaded `engine` and the command-line tool) carries `META-INF/LICENSE` and `META-INF/NOTICE`. The jars that contain third-party code also carry a licence report, `META-INF/licenses/index.html`, with a copy of each licence file the libraries ship:
+
+- The command-line tool jar bundles its dependencies.
+- The analyzer jar embeds the analysis engine, which bundles the Kotlin compiler and its libraries. The report is generated for the engine's declared dependencies. The libraries that the Kotlin compiler jars bundle inside themselves (often relocated, without version information) are inventoried by hand in [`licenses/third-party.json`](licenses/third-party.json), with their licence texts in `licenses/third-party/`. The build turns that into `META-INF/THIRD-PARTY-NOTICES.txt` in the analyzer, engine and command-line tool jars.
+- Java Native Access (JNA) in the command-line tool jar is dual licensed (Apache 2.0 or LGPL 2.1 or later). It is used under Apache 2.0.
+
+`./gradlew check` runs `verifyLicenseFiles`, which fails when a distributed jar lacks the project `LICENSE` (a dependency's `LICENSE` must not replace it), the `NOTICE` with the project copyright, or the licence report, when `META-INF/THIRD-PARTY-NOTICES.txt` is missing or out of date, when the bundled compiler version differs from the one the inventory was reviewed against, and when the engine bundles a relocated library that is not in the inventory. After a Kotlin upgrade, review what the new compiler jars bundle and update `licenses/third-party.json`, including `reviewedAgainstKotlin`.

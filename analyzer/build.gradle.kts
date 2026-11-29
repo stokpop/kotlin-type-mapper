@@ -57,6 +57,11 @@ tasks.processResources {
     from(pluginRootJar) {
         into("ktm-support")
     }
+    // The embedded engine is third-party code: carry its licence report in the analyzer jar too.
+    dependsOn(":engine:generateLicenseReport")
+    from(project(":engine").layout.buildDirectory.dir("reports/dependency-license")) { into("META-INF/licenses") }
+    dependsOn(":generateThirdPartyNotices")
+    from(rootProject.layout.buildDirectory.file("third-party/THIRD-PARTY-NOTICES.txt")) { into("META-INF") }
 }
 
 tasks.test {
