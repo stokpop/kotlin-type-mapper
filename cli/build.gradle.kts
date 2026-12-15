@@ -55,6 +55,8 @@ tasks.shadowJar {
     mergeServiceFiles()
     // The engine's classes are bundled directly; the copy embedded in :analyzer would ship it twice.
     exclude("ktm-engine/**", "ktm-support/**")
+    // The engine is bundled directly, so its SBOM is the one in the analyzer jar's copy of the same document.
+    exclude("META-INF/sbom/engine.cdx.json")
     // Same compiler parts as the engine jar leaves out (list in the root build file).
     @Suppress("UNCHECKED_CAST")
     exclude(rootProject.extra["k1UnusedCompilerParts"] as List<String>)

@@ -61,6 +61,11 @@ tasks.processResources {
     dependsOn(":engine:generateLicenseReport")
     from(project(":engine").layout.buildDirectory.dir("reports/dependency-license")) { into("META-INF/licenses") }
     dependsOn(":generateThirdPartyNotices")
+    dependsOn(":engine:generateSbom")
+    from(project(":engine").layout.buildDirectory.file("sbom/application.cdx.json")) {
+        into("META-INF/sbom")
+        rename { "engine.cdx.json" }
+    }
     from(rootProject.layout.buildDirectory.file("third-party/THIRD-PARTY-NOTICES.txt")) { into("META-INF") }
 }
 

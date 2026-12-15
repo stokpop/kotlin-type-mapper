@@ -7,6 +7,7 @@ plugins {
     kotlin("plugin.serialization") version "2.4.10" apply false
     id("com.github.hierynomus.license") version "0.16.1" apply false
     id("com.vanniktech.maven.publish") version "0.37.0" apply false
+    id("org.cyclonedx.bom") version "3.6.1" apply false
 }
 
 // Parts of the Kotlin compiler that the K1 analysis never loads: code generation, the K2 frontend and the
@@ -134,6 +135,72 @@ val generateThirdPartyNotices = tasks.register("generateThirdPartyNotices") {
     }
 }
 
+// A CycloneDX SBOM per jar that bundles dependencies: the declared runtime dependencies from the
+// CycloneDX plugin, plus the hand-made inventory of what the Kotlin compiler jars bundle inside themselves.
+// Tools that read only POMs cannot see those libraries.
+subprojects {
+    if (path in setOf(":engine", ":cli")) {
+        apply(plugin = "org.cyclonedx.bom")
+        tasks.named<org.cyclonedx.gradle.CyclonedxDirectTask>("cyclonedxDirectBom") {
+            includeConfigs.set(listOf("runtimeClasspath"))
+        }
+        val sbomFile = layout.buildDirectory.file("sbom/application.cdx.json")
+        val pluginBom = tasks.named<org.cyclonedx.gradle.CyclonedxDirectTask>("cyclonedxDirectBom").flatMap { it.jsonOutput }
+        val generateSbom = tasks.register("generateSbom") {
+            group = "build"
+            description = "Writes the CycloneDX SBOM, including the libraries bundled inside the Kotlin compiler jars."
+            dependsOn("cyclonedxDirectBom")
+            inputs.files(thirdPartyInventory)
+            inputs.file(pluginBom)
+            outputs.file(sbomFile)
+            doLast {
+                @Suppress("UNCHECKED_CAST")
+                val bom = JsonSlurper().parse(pluginBom.get().asFile) as MutableMap<String, Any?>
+                @Suppress("UNCHECKED_CAST")
+                val components = (bom["components"] as MutableList<Any?>)
+                val bundledRefs = mutableListOf<String>()
+                thirdPartyComponents().forEach { c ->
+                    val name = c["name"] as String
+                    val ref = "ktm-bundled:" + name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+                    bundledRefs.add(ref)
+                    val license = c["license"] as String
+                    val spdx = Regex("^[A-Za-z0-9.+-]+$").matches(license)
+                    components.add(
+                        linkedMapOf(
+                            "type" to "library",
+                            "bom-ref" to ref,
+                            "name" to name,
+                            "licenses" to listOf(
+                                mapOf("license" to if (spdx) mapOf("id" to license) else mapOf("name" to license))
+                            ),
+                            "externalReferences" to listOf(mapOf("type" to "website", "url" to c["url"])),
+                            "properties" to listOf(
+                                mapOf("name" to "ktm:bundled-in", "value" to "kotlin-compiler-embeddable"),
+                                mapOf("name" to "ktm:version", "value" to "not determined"),
+                                mapOf("name" to "ktm:packages", "value" to (c["packages"] as List<*>).joinToString(","))
+                            )
+                        )
+                    )
+                }
+                @Suppress("UNCHECKED_CAST")
+                val dependencies = bom["dependencies"] as MutableList<MutableMap<String, Any?>>
+                val compiler = components.filterIsInstance<Map<*, *>>().first { it["name"] == "kotlin-compiler-embeddable" }
+                dependencies.first { it["ref"] == compiler["bom-ref"] }.let {
+                    @Suppress("UNCHECKED_CAST")
+                    val dependsOn = ((it["dependsOn"] as List<Any?>?) ?: emptyList()) + bundledRefs
+                    it["dependsOn"] = dependsOn
+                }
+                sbomFile.get().asFile.apply { parentFile.mkdirs() }
+                    .writeText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(bom)) + "\n")
+            }
+        }
+        tasks.matching { it.name == "shadowJar" }.configureEach {
+            dependsOn(generateSbom)
+            (this as Jar).from(sbomFile) { into("META-INF/sbom") }
+        }
+    }
+}
+
 tasks.register("verifyLicenseFiles") {
     group = "verification"
     description = "Checks that the distributed jars carry LICENSE, NOTICE and the third-party licence report."
@@ -163,6 +230,24 @@ tasks.register("verifyLicenseFiles") {
                 if (path in jarsWithThirdPartyReport) {
                     if (text("META-INF/THIRD-PARTY-NOTICES.txt") != thirdPartyNotices.get().asFile.readText()) {
                         problems.add("${jar.name}: META-INF/THIRD-PARTY-NOTICES.txt is missing or out of date")
+                    }
+                }
+                val sbomName = when (path) {
+                    ":engine", ":cli" -> "META-INF/sbom/application.cdx.json"
+                    ":analyzer" -> "META-INF/sbom/engine.cdx.json"
+                    else -> null
+                }
+                if (sbomName != null) {
+                    val sbom = text(sbomName)
+                    if (sbom == null) {
+                        problems.add("${jar.name}: $sbomName (SBOM) is missing")
+                    } else {
+                        val bom = JsonSlurper().parseText(sbom) as Map<*, *>
+                        val names = (bom["components"] as List<*>).map { (it as Map<*, *>)["name"] }
+                        if (bom["bomFormat"] != "CycloneDX") problems.add("${jar.name}: $sbomName is not a CycloneDX document")
+                        (inventory.map { it["name"] } + "kotlin-compiler-embeddable").filter { it !in names }.forEach {
+                            problems.add("${jar.name}: $sbomName does not list $it")
+                        }
                     }
                 }
                 if (path in setOf(":engine", ":cli")) {
