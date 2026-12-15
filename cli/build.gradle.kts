@@ -40,6 +40,9 @@ tasks.shadowJar {
     mergeServiceFiles()
     // The engine's classes are bundled directly; the copy embedded in :analyzer would ship it twice.
     exclude("ktm-engine/**", "ktm-support/**")
+    // Same compiler parts as the engine jar leaves out (list in the root build file).
+    @Suppress("UNCHECKED_CAST")
+    exclude(rootProject.extra["k1UnusedCompilerParts"] as List<String>)
     dependsOn("generateLicenseReport")
     from(layout.buildDirectory.dir("reports/dependency-license")) { into("META-INF/licenses") }
     from(rootProject.file("LICENSE")) { into("META-INF") }

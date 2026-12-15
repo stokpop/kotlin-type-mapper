@@ -7,6 +7,19 @@ plugins {
     id("com.vanniktech.maven.publish") version "0.37.0" apply false
 }
 
+// Parts of the Kotlin compiler that the K1 analysis never loads: code generation, the K2 frontend and the
+// JS, Wasm and Native backends. The shaded engine and CLI jars leave them out. The list is deliberate:
+// pruning by what one run happened to load silently changed results on other inputs.
+extra["k1UnusedCompilerParts"] = listOf(
+    "org/jetbrains/kotlin/fir/**",
+    "org/jetbrains/kotlin/backend/**",
+    "org/jetbrains/kotlin/ir/**",
+    "org/jetbrains/kotlin/psi2ir/**",
+    "org/jetbrains/kotlin/js/**",
+    "org/jetbrains/kotlin/wasm/**",
+    "org/jetbrains/kotlin/konan/**",
+)
+
 allprojects {
     group = property("group").toString()
     version = property("version").toString()
