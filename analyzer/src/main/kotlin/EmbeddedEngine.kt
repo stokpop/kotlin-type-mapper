@@ -32,6 +32,7 @@ import java.nio.file.attribute.PosixFilePermission
 import java.nio.file.attribute.PosixFilePermissions
 import java.nio.file.attribute.UserPrincipal
 import java.security.MessageDigest
+import java.time.Duration
 
 /**
  * The analysis engine as one self-contained jar, embedded in this library as a resource.
@@ -52,12 +53,35 @@ import java.security.MessageDigest
  * - an existing jar is never overwritten.
  *
  * When the cache cannot be trusted the engine is extracted to a fresh private directory instead.
+ * Without POSIX permissions the default is always a private directory per process, because the
+ * ownership of a shared directory cannot be checked there.
+ *
+ * Lifecycle: a private copy exists from the first analysis until [release] (called by
+ * `KotlinTypeMapper.shutdown`, after the engine classloader is closed). A shared cache jar is never
+ * deleted by a running process; extraction removes cached engines of other versions that are older
+ * than [staleAfter], and private directories orphaned by dead processes older than [orphanAfter].
  */
 internal object EmbeddedEngine {
 
     private const val RESOURCE = "/ktm-engine/engine.jar"
     private const val BUFFER_SIZE = 64 * 1024
     private const val HASH_LENGTH = 16
+    private const val PRIVATE_PREFIX = "ktm-engine-private-"
+    private val HASH_DIRECTORY = Regex("[0-9a-f]{$HASH_LENGTH}")
+
+    /** Whether the default is a cache shared between processes. Off where ownership cannot be checked. */
+    internal var sharedCacheByDefault: Boolean = hasPosixPermissions()
+
+    /** Cached engines of other versions are removed after this time. */
+    internal var staleAfter: Duration = Duration.ofDays(7)
+
+    /** Private directories of processes that are gone are removed after this time. */
+    internal var orphanAfter: Duration = Duration.ofDays(1)
+
+    private val privateDirectories = mutableListOf<Path>()
+
+    @Volatile
+    private var orphansSwept = false
 
     /** Directory that holds the extracted engines. Defaults to a per-user folder in the JVM's temp directory. */
     const val CACHE_PROPERTY = "typemapper.engine.cache"
@@ -67,6 +91,7 @@ internal object EmbeddedEngine {
     /** Returns a jar with the embedded engine, extracting it if needed, or null when none is embedded. */
     fun extract(): File? {
         val expectedDigest = openResource()?.use { digest(it) } ?: return null
+        sweepOrphansOnce()
         return cachedEngine(expectedDigest) ?: privateCopyOrExplain()
     }
 
@@ -74,6 +99,9 @@ internal object EmbeddedEngine {
 
     private fun cachedEngine(expectedDigest: String): File? {
         val configured = System.getProperty(CACHE_PROPERTY)?.let { Path.of(it) }
+        if (configured == null && !sharedCacheByDefault) {
+            return null
+        }
         val root = configured ?: Path.of(System.getProperty("java.io.tmpdir"), defaultCacheName(System.getProperty("user.name")))
         val directory = privateDirectory(root)?.let { privateDirectory(it.resolve(expectedDigest.take(HASH_LENGTH))) }
         if (directory == null) {
@@ -86,7 +114,72 @@ internal object EmbeddedEngine {
         if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
             publish(directory, target)
         }
-        return target.toFile().takeIf { hasDigest(target, expectedDigest) }
+        val usable = target.toFile().takeIf { hasDigest(target, expectedDigest) }
+        if (usable != null) {
+            sweepStale(directory.parent, directory)
+        }
+        return usable
+    }
+
+    /** Removes cached engines of other versions that are old, only if they are named like one and are safe to touch. */
+    private fun sweepStale(root: Path, keep: Path) {
+        try {
+            Files.newDirectoryStream(root).use { children ->
+                for (child in children) {
+                    if (child != keep && HASH_DIRECTORY.matches(child.fileName.toString()) && isOlderThan(child, staleAfter) && isPrivate(child)) {
+                        deleteEngineDirectory(child)
+                    }
+                }
+            }
+        } catch (e: IOException) {
+            // Cleaning up is best effort; a failure must never break an analysis.
+        }
+    }
+
+    private fun sweepOrphansOnce() {
+        if (!orphansSwept) {
+            orphansSwept = true
+            sweepOrphans(Path.of(System.getProperty("java.io.tmpdir")))
+        }
+    }
+
+    /** Removes private engine directories in [temporary] that were left behind by processes that are gone. */
+    internal fun sweepOrphans(temporary: Path) {
+        try {
+            Files.newDirectoryStream(temporary, "$PRIVATE_PREFIX*").use { children ->
+                for (child in children) {
+                    if (isOlderThan(child, orphanAfter) && ownedByCurrentUser(child)) {
+                        deleteEngineDirectory(child)
+                    }
+                }
+            }
+        } catch (e: IOException) {
+            // Best effort, as above.
+        }
+    }
+
+    private fun isOlderThan(directory: Path, age: Duration): Boolean =
+        Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS) &&
+            Files.getLastModifiedTime(directory, LinkOption.NOFOLLOW_LINKS).toInstant().isBefore(java.time.Instant.now().minus(age))
+
+    private fun ownedByCurrentUser(directory: Path): Boolean =
+        !hasPosixPermissions() || Files.getOwner(directory, LinkOption.NOFOLLOW_LINKS) == ownerOfNewFileIn(directory.parent)
+
+    /** Deletes the files of an engine directory and the directory, and nothing that is not a plain file. */
+    private fun deleteEngineDirectory(directory: Path) {
+        try {
+            Files.newDirectoryStream(directory).use { files ->
+                for (file in files) {
+                    if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                        return
+                    }
+                }
+            }
+            Files.newDirectoryStream(directory).use { files -> files.forEach { Files.deleteIfExists(it) } }
+            Files.deleteIfExists(directory)
+        } catch (e: IOException) {
+            // A locked or concurrently removed file: it is tried again by a later run.
+        }
     }
 
     /** Writes the engine to a temporary file next to [target] and renames it, so [target] is never partial. */
@@ -125,7 +218,8 @@ internal object EmbeddedEngine {
         }
 
     private fun privateCopy(): File {
-        val directory = Files.createTempDirectory("kotlin-type-mapper-engine-")
+        val directory = Files.createTempDirectory(PRIVATE_PREFIX)
+        synchronized(privateDirectories) { privateDirectories.add(directory) }
         val target = directory.resolve("engine.jar")
         val stream = openResource() ?: throw IOException("The embedded engine is missing")
         stream.use { input -> Files.newOutputStream(target, StandardOpenOption.CREATE_NEW).use { input.copyTo(it, BUFFER_SIZE) } }
@@ -133,6 +227,19 @@ internal object EmbeddedEngine {
         directory.toFile().deleteOnExit()
         target.toFile().deleteOnExit()
         return target.toFile()
+    }
+
+    /** The engine jars this process extracted to private directories and has not released. */
+    internal fun privateCopies(): List<File> =
+        synchronized(privateDirectories) { privateDirectories.map { it.resolve("engine.jar").toFile() } }
+
+    /**
+     * Deletes the private copies of this process. The engine classloader must be closed first: on Windows
+     * a jar that is still open cannot be deleted, and it is then left for a later sweep.
+     */
+    internal fun release() {
+        val directories = synchronized(privateDirectories) { privateDirectories.toList().also { privateDirectories.clear() } }
+        directories.forEach { deleteEngineDirectory(it) }
     }
 
     /** Creates [directory] for the current user only if it does not exist, and returns it if it is safe to use. */

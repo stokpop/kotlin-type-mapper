@@ -116,21 +116,30 @@ Isolated execution:
 
 - `EmbeddedEngine` computes the SHA-256 of the embedded resource and uses
   `<cache>/<first 16 hex>/engine.jar`. The cache is `<java.io.tmpdir>/kotlin-type-mapper-engine-<user>` or
-  `-Dtypemapper.engine.cache`. Nothing cleans old versions. A different engine location can be given with
+  `-Dtypemapper.engine.cache`. Extraction removes cached engines of other versions older than 7 days (only directories named like an engine hash that pass the safety checks) and orphaned private directories older than a day. A different engine location can be given with
   `-Dtypemapper.engine.classpath`.
 - The extracted jar is executed with the caller's privileges, so a shared, predictable cache must not be
   trusted (review of PR 40). Where the file system has POSIX permissions both cache directories must be
   owned by the current user (compared with the owner of a file the process just created, not by name),
   must not be writable by group or others and must not be symbolic links; new directories are created
-  `rwx------`. Elsewhere (Windows) the per-user temp directory is relied on. A cached jar is used only
+  `rwx------`. Elsewhere (Windows) ownership of a shared directory cannot be checked, so there is no shared cache by default: each process extracts a private copy. A cached jar is used only
   when its full SHA-256 equals the embedded one, which also rejects a partial or foreign file. A jar is
   written to a temporary file in its own directory and renamed into place (`ATOMIC_MOVE`; a plain rename
   in the same directory if that is unsupported), so a partial jar never has the final name, and an
   existing jar is never overwritten. If the cache is unsafe or its jar is invalid, the engine is extracted
-  to a fresh private temp directory, deleted on exit. The owner probe is created inside the directory
+  to a fresh private temp directory (`ktm-engine-private-<random>`). The owner probe is created inside the directory
   being checked, so a configured cache works even when the temp directory is read-only. If nothing is
   writable the analysis fails with an `IllegalStateException` that names `typemapper.engine.cache` and
   `typemapper.engine.classpath` (the latter needs no extraction at all).
+- Engine lifecycle: one isolated engine per process, created by the first analysis and shared by all callers.
+  Analyses run concurrently under a read lock. `KotlinTypeMapper.shutdown()` takes the write lock, so it waits
+  for running analyses, closes the engine classloader (this releases the jar and the compiler's memory) and
+  then deletes this process's private copies; a later analysis creates a new engine. A shared cache jar is
+  never deleted by a running process. A JVM shutdown hook does the same on exit; `shutdown()` removes the
+  hook again so that it does not keep a host's classloader alive, which is why an IDE plugin should call
+  `shutdown()` when it unloads. A failed extraction or load is not remembered; the next call retries.
+  `shutdown()` must not be called from inside an analysis (the lock is not upgradable). Not done: closing
+  an idle engine after a timeout, and loading the jar from verified bytes instead of a file.
 - Not covered by tests: the owner check (it needs a second user), and file systems without atomic rename.
   The digest check is what keeps a partial or replaced file from being loaded there. A hostile process
   running as the same user, or as root, is out of scope.
