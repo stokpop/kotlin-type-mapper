@@ -310,7 +310,8 @@ How an analysis runs:
 
 - **Engine classes already on the classpath** (the command-line tool, engine tests): the analysis runs in-process.
 - **Otherwise** (the normal case for the library): the embedded engine is extracted once and loaded in a private classloader whose only parent is the JDK. The result crosses the boundary as JSON and is parsed with your copy of the model classes.
-- The first isolated analysis in a JVM extracts the engine to `<java.io.tmpdir>/kotlin-type-mapper-engine/<content hash>/engine.jar`. Later runs and other processes reuse it. Old versions are not cleaned up automatically.
+- The first isolated analysis in a JVM extracts the engine to `<java.io.tmpdir>/kotlin-type-mapper-engine-<user>/<content hash>/engine.jar`. Later runs and other processes of the same user reuse it. Old versions are not cleaned up automatically.
+- The extracted jar is code that runs with your privileges, so the cache is only trusted when it is safe. On file systems with POSIX permissions the cache directories must be owned by the current user, must not be writable by group or others and must not be symbolic links; a cached jar is only used when its SHA-256 equals that of the embedded engine, and an existing jar is never overwritten. Otherwise the engine is extracted to a fresh private directory (`kotlin-type-mapper-engine-<random>` in the temp directory, deleted on exit) and the cache is skipped. An explicitly configured `typemapper.engine.cache` that is not safe is ignored with a warning. The isolated mode therefore needs a writable directory: if neither the cache nor the temp directory is usable (for example a read-only temp directory), the analysis fails with a message that names `typemapper.engine.cache` and `typemapper.engine.classpath`. A host without any writable directory can ship the engine jar as a plain file and point `typemapper.engine.classpath` at it, which needs no extraction.
 
 System properties:
 
@@ -318,7 +319,7 @@ System properties:
 |---|---|
 | `typemapper.isolated=true` | Always use the private classloader, even if the engine classes are visible |
 | `typemapper.engine.classpath=<path>` | Use these jars or directories as the engine instead of the embedded one (path-separated) |
-| `typemapper.engine.cache=<dir>` | Directory for the extracted engine, instead of the temp directory |
+| `typemapper.engine.cache=<dir>` | Directory for the extracted engine, instead of the per-user directory in the temp directory. Only used when it is private to the current user (see above) |
 
 `IsolatedEngine` is a public class for callers that want to control the engine's lifecycle (`close()` releases the classloader). The functions `KotlinTypeMapper.fromSources` and `fromPaths`, and `analyzeKotlin*`, choose the mode as described above and keep their signatures.
 

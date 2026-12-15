@@ -17,75 +17,199 @@ package nl.stokpop.typemapper.analyzer
 
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.lang.System.Logger
 import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.FileSystems
 import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.FileAttribute
+import java.nio.file.attribute.PosixFilePermission
+import java.nio.file.attribute.PosixFilePermissions
+import java.nio.file.attribute.UserPrincipal
 import java.security.MessageDigest
 
 /**
  * The analysis engine as one self-contained jar, embedded in this library as a resource.
  *
  * The jar is a plain byte resource, so its classes are never visible on the classpath of a host
- * application and cannot shadow the host's own classes. It is extracted once to a directory named
+ * application and cannot shadow the host's own classes. It is extracted to a cache directory named
  * by its content hash and reused by later runs and other processes.
+ *
+ * The extracted jar is code that is executed with the caller's privileges, so the cache is only
+ * trusted when it is safe:
+ *
+ * - the directories are owned by the current user, not writable by others and not symbolic links
+ *   (checked where the file system has POSIX permissions; elsewhere the per-user temp directory
+ *   protects them);
+ * - a cached jar is only used when its SHA-256 equals that of the embedded resource;
+ * - a jar is written to a temporary file in its own directory and renamed into place, so a partial
+ *   jar is never visible under the final name;
+ * - an existing jar is never overwritten.
+ *
+ * When the cache cannot be trusted the engine is extracted to a fresh private directory instead.
  */
 internal object EmbeddedEngine {
 
     private const val RESOURCE = "/ktm-engine/engine.jar"
-
-    /** Directory that holds the extracted engines. Defaults to a folder in the JVM's temp directory. */
-    const val CACHE_PROPERTY = "typemapper.engine.cache"
-
-    /** Extracts the embedded engine (if not extracted yet) and returns the jar file, or null when none is embedded. */
-    fun extract(): File? {
-        val input = EmbeddedEngine::class.java.getResourceAsStream(RESOURCE) ?: return null
-        input.use { stream ->
-            val cacheRoot = cacheRoot()
-            cacheRoot.mkdirs()
-            val temporary = Files.createTempFile(cacheRoot.toPath(), "engine-", ".tmp")
-            try {
-                val digest = MessageDigest.getInstance("SHA-256")
-                Files.newOutputStream(temporary).use { output ->
-                    val buffer = ByteArray(BUFFER_SIZE)
-                    while (true) {
-                        val read = stream.read(buffer)
-                        if (read < 0) {
-                            break
-                        }
-                        digest.update(buffer, 0, read)
-                        output.write(buffer, 0, read)
-                    }
-                }
-                val hash = digest.digest().joinToString("") { "%02x".format(it) }.take(HASH_LENGTH)
-                val directory = File(cacheRoot, hash).also { it.mkdirs() }
-                val target = File(directory, "engine.jar")
-                if (!target.isFile) {
-                    moveIntoPlace(temporary.toFile(), target)
-                }
-                return target
-            } finally {
-                Files.deleteIfExists(temporary)
-            }
-        }
-    }
-
-    private fun moveIntoPlace(source: File, target: File) {
-        try {
-            Files.move(source.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
-        } catch (e: AtomicMoveNotSupportedException) {
-            Files.copy(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        } catch (e: IOException) {
-            // Another process placed the same content first: that file is just as good.
-            if (!target.isFile) {
-                throw e
-            }
-        }
-    }
-
-    private fun cacheRoot(): File =
-        System.getProperty(CACHE_PROPERTY)?.let { File(it) }
-            ?: File(File(System.getProperty("java.io.tmpdir")), "kotlin-type-mapper-engine")
-
     private const val BUFFER_SIZE = 64 * 1024
     private const val HASH_LENGTH = 16
+
+    /** Directory that holds the extracted engines. Defaults to a per-user folder in the JVM's temp directory. */
+    const val CACHE_PROPERTY = "typemapper.engine.cache"
+
+    private val logger: Logger = System.getLogger(EmbeddedEngine::class.java.name)
+
+    /** Returns a jar with the embedded engine, extracting it if needed, or null when none is embedded. */
+    fun extract(): File? {
+        val expectedDigest = openResource()?.use { digest(it) } ?: return null
+        return cachedEngine(expectedDigest) ?: privateCopyOrExplain()
+    }
+
+    private fun openResource(): InputStream? = EmbeddedEngine::class.java.getResourceAsStream(RESOURCE)
+
+    private fun cachedEngine(expectedDigest: String): File? {
+        val configured = System.getProperty(CACHE_PROPERTY)?.let { Path.of(it) }
+        val root = configured ?: Path.of(System.getProperty("java.io.tmpdir"), defaultCacheName(System.getProperty("user.name")))
+        val directory = privateDirectory(root)?.let { privateDirectory(it.resolve(expectedDigest.take(HASH_LENGTH))) }
+        if (directory == null) {
+            if (configured != null) {
+                warn("Ignoring $CACHE_PROPERTY=$configured: it is not a directory that only the current user can write to")
+            }
+            return null
+        }
+        val target = directory.resolve("engine.jar")
+        if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+            publish(directory, target)
+        }
+        return target.toFile().takeIf { hasDigest(target, expectedDigest) }
+    }
+
+    /** Writes the engine to a temporary file next to [target] and renames it, so [target] is never partial. */
+    private fun publish(directory: Path, target: Path) {
+        val temporary = Files.createTempFile(directory, "engine-", ".tmp")
+        try {
+            openResource()?.use { stream -> Files.newOutputStream(temporary).use { stream.copyTo(it, BUFFER_SIZE) } }
+            moveIntoPlace(temporary, target)
+        } catch (e: IOException) {
+            // Another process may have published first, or the disk may be full. The caller checks the
+            // target and falls back to a private copy, so nothing is lost here.
+        } finally {
+            Files.deleteIfExists(temporary)
+        }
+    }
+
+    private fun moveIntoPlace(source: Path, target: Path) {
+        try {
+            Files.move(source, target, StandardCopyOption.ATOMIC_MOVE)
+        } catch (e: AtomicMoveNotSupportedException) {
+            // Same directory, so this is a rename and never a copy; it fails if the target exists.
+            Files.move(source, target)
+        }
+    }
+
+    private fun privateCopyOrExplain(): File =
+        try {
+            privateCopy()
+        } catch (e: IOException) {
+            throw IllegalStateException(
+                "Cannot extract the analysis engine: the temp directory (${System.getProperty("java.io.tmpdir")}) is not " +
+                    "writable and no safe cache directory is available. Set -D$CACHE_PROPERTY=<a directory only the current " +
+                    "user can write to>, or ship the engine jar as a file and set -D${IsolatedEngine.ENGINE_CLASSPATH_PROPERTY}=<that jar>.",
+                e,
+            )
+        }
+
+    private fun privateCopy(): File {
+        val directory = Files.createTempDirectory("kotlin-type-mapper-engine-")
+        val target = directory.resolve("engine.jar")
+        val stream = openResource() ?: throw IOException("The embedded engine is missing")
+        stream.use { input -> Files.newOutputStream(target, StandardOpenOption.CREATE_NEW).use { input.copyTo(it, BUFFER_SIZE) } }
+        // Deleted in reverse order of registration: the jar first, then its directory.
+        directory.toFile().deleteOnExit()
+        target.toFile().deleteOnExit()
+        return target.toFile()
+    }
+
+    /** Creates [directory] for the current user only if it does not exist, and returns it if it is safe to use. */
+    private fun privateDirectory(directory: Path): Path? =
+        try {
+            if (!Files.exists(directory, LinkOption.NOFOLLOW_LINKS)) {
+                try {
+                    Files.createDirectories(directory, *ownerOnlyAttributes())
+                } catch (e: FileAlreadyExistsException) {
+                    // Created by a concurrent run; it is checked below like any existing directory.
+                }
+            }
+            directory.takeIf { isPrivate(it) }
+        } catch (e: IOException) {
+            null
+        }
+
+    private fun isPrivate(directory: Path): Boolean {
+        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
+            return false
+        }
+        if (!hasPosixPermissions()) {
+            return true
+        }
+        val permissions = Files.getPosixFilePermissions(directory, LinkOption.NOFOLLOW_LINKS)
+        return PosixFilePermission.GROUP_WRITE !in permissions &&
+            PosixFilePermission.OTHERS_WRITE !in permissions &&
+            Files.getOwner(directory, LinkOption.NOFOLLOW_LINKS) == ownerOfNewFileIn(directory)
+    }
+
+    private fun hasPosixPermissions(): Boolean = "posix" in FileSystems.getDefault().supportedFileAttributeViews()
+
+    private fun ownerOnlyAttributes(): Array<FileAttribute<*>> =
+        if (hasPosixPermissions()) {
+            arrayOf(PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")))
+        } else {
+            emptyArray()
+        }
+
+    /**
+     * The user as the file system sees it: the owner of a file this process creates, whatever its name is.
+     * The probe is created in the directory being checked, so the check does not depend on the temp directory.
+     */
+    private fun ownerOfNewFileIn(directory: Path): UserPrincipal {
+        val probe = Files.createTempFile(directory, "owner-", ".probe")
+        try {
+            return Files.getOwner(probe)
+        } finally {
+            Files.deleteIfExists(probe)
+        }
+    }
+
+    private fun hasDigest(file: Path, expectedDigest: String): Boolean =
+        Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) && Files.newInputStream(file).use { digest(it) } == expectedDigest
+
+    private fun digest(stream: InputStream): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(BUFFER_SIZE)
+        while (true) {
+            val read = stream.read(buffer)
+            if (read < 0) {
+                break
+            }
+            digest.update(buffer, 0, read)
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun warn(message: String) {
+        try {
+            logger.log(Logger.Level.WARNING, message)
+        } catch (e: RuntimeException) {
+            // Logging is best effort and must never break an analysis.
+        }
+    }
 }
+
+/** Name of the default cache directory: one per user, so users on a shared host never share a directory. */
+internal fun defaultCacheName(userName: String?): String =
+    "kotlin-type-mapper-engine-" + (userName.orEmpty().replace(Regex("[^A-Za-z0-9._-]"), "_").ifEmpty { "user" })

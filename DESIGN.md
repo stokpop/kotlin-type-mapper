@@ -114,10 +114,26 @@ Execution (`EngineAccess`):
 
 Isolated execution:
 
-- `EmbeddedEngine` copies the resource to a temporary file while computing its SHA-256, then moves it
-  atomically to `<cache>/<first 16 hex>/engine.jar` unless that exists. The cache is
-  `<java.io.tmpdir>/kotlin-type-mapper-engine` or `-Dtypemapper.engine.cache`. Nothing cleans old
-  versions. A different engine location can be given with `-Dtypemapper.engine.classpath`.
+- `EmbeddedEngine` computes the SHA-256 of the embedded resource and uses
+  `<cache>/<first 16 hex>/engine.jar`. The cache is `<java.io.tmpdir>/kotlin-type-mapper-engine-<user>` or
+  `-Dtypemapper.engine.cache`. Nothing cleans old versions. A different engine location can be given with
+  `-Dtypemapper.engine.classpath`.
+- The extracted jar is executed with the caller's privileges, so a shared, predictable cache must not be
+  trusted (review of PR 40). Where the file system has POSIX permissions both cache directories must be
+  owned by the current user (compared with the owner of a file the process just created, not by name),
+  must not be writable by group or others and must not be symbolic links; new directories are created
+  `rwx------`. Elsewhere (Windows) the per-user temp directory is relied on. A cached jar is used only
+  when its full SHA-256 equals the embedded one, which also rejects a partial or foreign file. A jar is
+  written to a temporary file in its own directory and renamed into place (`ATOMIC_MOVE`; a plain rename
+  in the same directory if that is unsupported), so a partial jar never has the final name, and an
+  existing jar is never overwritten. If the cache is unsafe or its jar is invalid, the engine is extracted
+  to a fresh private temp directory, deleted on exit. The owner probe is created inside the directory
+  being checked, so a configured cache works even when the temp directory is read-only. If nothing is
+  writable the analysis fails with an `IllegalStateException` that names `typemapper.engine.cache` and
+  `typemapper.engine.classpath` (the latter needs no extraction at all).
+- Not covered by tests: the owner check (it needs a second user), and file systems without atomic rename.
+  The digest check is what keeps a partial or replaced file from being loaded there. A hostile process
+  running as the same user, or as root, is out of scope.
 - `IsolatedEngine` loads the jar with a `URLClassLoader` whose only parent is
   `ClassLoader.getPlatformClassLoader()`, so a host's classes are never delegated to.
 - Both modes call `EngineEntry` reflectively; its signatures use JDK types only. The result crosses the
