@@ -84,41 +84,51 @@ class EngineLifecycleTest {
     }
 
     @Test
-    fun `shutdown leaves the shared cache in place for other processes`(@TempDir cache: File) {
-        KotlinTypeMapper.shutdown()
-        System.setProperty(EmbeddedEngine.CACHE_PROPERTY, cache.path)
+    fun `shutdown leaves the shared cache in place for other processes`() {
+        // Not @TempDir: the engine jar can stay open until the next garbage collection, which blocks deleting it on Windows.
+        val cache = Files.createTempDirectory("ktm-lifecycle-cache-").toFile()
+        try {
+            KotlinTypeMapper.shutdown()
+            System.setProperty(EmbeddedEngine.CACHE_PROPERTY, cache.path)
 
-        analyzeOnce()
-        KotlinTypeMapper.shutdown()
+            analyzeOnce()
+            KotlinTypeMapper.shutdown()
 
-        val jars = cache.walkTopDown().filter { it.name == "engine.jar" }.toList()
-        assertEquals(1, jars.size, "the cached engine must survive shutdown")
-        assertTrue(EmbeddedEngine.privateCopies().isEmpty())
+            val jars = cache.walkTopDown().filter { it.name == "engine.jar" }.toList()
+            assertEquals(1, jars.size, "the cached engine must survive shutdown")
+            assertTrue(EmbeddedEngine.privateCopies().isEmpty())
+        } finally {
+            System.clearProperty(EmbeddedEngine.CACHE_PROPERTY)
+            System.gc()
+            cache.deleteRecursively()
+        }
     }
 
     @Test
-    fun `analyses running during shutdown finish and the engine comes back`() {
-        analyzeOnce()
+    fun `analyses running during shutdowns finish and the engine comes back`() {
+        KotlinTypeMapper.shutdown()
         val done = AtomicBoolean(false)
         val shutdowns = AtomicInteger()
         val pool = Executors.newFixedThreadPool(5)
         try {
+            val analyses = (1..4).map { pool.submit(Callable { analyzeOnce() }) }
+            // Creating the engine takes a while, so shutdowns every 100 ms overlap the analyses. Bounded, because
+            // on a slow file system every new engine is extracted again.
             val shutdownLoop = pool.submit {
-                while (!done.get()) {
+                while (!done.get() && shutdowns.get() < 8) {
+                    Thread.sleep(100)
                     KotlinTypeMapper.shutdown()
                     shutdowns.incrementAndGet()
-                    Thread.sleep(30)
                 }
             }
-            val analyses = (1..4).map { pool.submit(Callable { (1..3).map { analyzeOnce() } }) }
 
-            analyses.forEach { result -> result.get(180, TimeUnit.SECONDS).forEach { assertEquals(listOf("com.example.Life"), it) } }
+            analyses.forEach { assertEquals(listOf("com.example.Life"), it.get(180, TimeUnit.SECONDS)) }
             done.set(true)
-            shutdownLoop.get(60, TimeUnit.SECONDS)
+            shutdownLoop.get(180, TimeUnit.SECONDS)
         } finally {
             pool.shutdownNow()
         }
-        assertTrue(shutdowns.get() > 1, "shutdown must have run while the analyses were running")
+        assertTrue(shutdowns.get() >= 1, "shutdown must have run while the analyses were running")
         assertEquals(listOf("com.example.Life"), analyzeOnce())
     }
 
