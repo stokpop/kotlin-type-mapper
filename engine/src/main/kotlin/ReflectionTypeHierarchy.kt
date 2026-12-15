@@ -42,6 +42,10 @@ internal fun loadClass(kotlinFqn: String, classLoader: ClassLoader): Class<*>? {
         classLoader.loadClass(javaName)
     } catch (_: ClassNotFoundException) {
         null
+    } catch (_: LinkageError) {
+        // The class is found but cannot be defined: a supertype or dependency is missing
+        // (NoClassDefFoundError) or it was built for a newer Java (UnsupportedClassVersionError).
+        null
     } catch (_: Exception) {
         null
     }
@@ -54,7 +58,7 @@ internal fun loadClass(kotlinFqn: String, classLoader: ClassLoader): Class<*>? {
  * [classLoader], its superclass and interfaces are recorded, and those are queued for
  * processing too. The result maps each reachable type FQN to its list of direct supertypes.
  *
- * Types that cannot be loaded (e.g. missing deps) are silently skipped.
+ * Types that cannot be loaded or linked (e.g. missing deps, newer class file version) are silently skipped.
  * `kotlin.Any` is included as a supertype but itself has no entry (it is the root).
  */
 fun buildTypeHierarchy(seedTypes: Set<String>, classLoader: ClassLoader): Map<String, List<String>> {
