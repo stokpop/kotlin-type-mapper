@@ -23,6 +23,11 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    // An own temp directory for the test JVM, set before it starts, so a test that checks for files in it sees only its
+    // own files and not those of other processes, for example the analyzer tests of a parallel build.
+    val testTemp = layout.buildDirectory.dir("test-tmp")
+    doFirst { testTemp.get().asFile.mkdirs() }
+    jvmArgs("-Djava.io.tmpdir=${testTemp.get().asFile.path}")
 }
 
 application {
@@ -34,7 +39,7 @@ tasks.shadowJar {
     archiveClassifier.set("all")
     mergeServiceFiles()
     // The engine's classes are bundled directly; the copy embedded in :analyzer would ship it twice.
-    exclude("ktm-engine/**")
+    exclude("ktm-engine/**", "ktm-support/**")
     dependsOn("generateLicenseReport")
     from(layout.buildDirectory.dir("reports/dependency-license")) { into("META-INF/licenses") }
     from(rootProject.file("LICENSE")) { into("META-INF") }

@@ -25,13 +25,12 @@ import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.concurrent.TimeUnit
-import java.util.zip.ZipFile
 
 /**
- * Runs the extraction in a real child JVM whose temp directory is read-only, as on a locked-down host.
+ * Runs an analysis in a real child JVM whose temp directory is read-only, as on a locked-down host.
  * The temp directory cannot be changed inside the test JVM: it is read once at startup.
  */
-class EngineExtractionProcessTest {
+class EngineTempDirectoryProcessTest {
 
     private class Result(val exitCode: Int, val output: String)
 
@@ -43,41 +42,39 @@ class EngineExtractionProcessTest {
         return directory
     }
 
-    private fun runExtraction(parent: File, temp: File, vararg options: String): Result {
+    private fun run(parent: File, temp: File, vararg options: String): Result {
         val log = File(parent, "child.log")
         val java = File(System.getProperty("java.home"), "bin/java").path
         val command = listOf(java, "-Djava.io.tmpdir=${temp.path}") + options +
-            listOf("-cp", System.getProperty("java.class.path"), "ExtractMain")
+            listOf("-cp", System.getProperty("java.class.path"), "AnalyzeMain")
         val process = ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log).start()
-        if (!process.waitFor(120, TimeUnit.SECONDS)) {
+        if (!process.waitFor(180, TimeUnit.SECONDS)) {
             process.destroyForcibly()
-            fail<Unit>("the child JVM did not finish within 120 seconds; output so far:\n${log.readText()}")
+            fail<Unit>("the child JVM did not finish within 180 seconds; output so far:\n${log.readText()}")
         }
         return Result(process.exitValue(), log.readText())
     }
 
     @Test
-    fun `a configured cache works when the temp directory is read-only`(@TempDir parent: File) {
+    fun `without a writable temp directory the error names what fixes it`(@TempDir parent: File) {
         val temp = readOnlyTemp(parent)
-        val cache = File(parent, "cache").also { it.mkdirs() }
-        Files.setPosixFilePermissions(cache.toPath(), PosixFilePermissions.fromString("rwx------"))
 
-        val result = runExtraction(parent, temp, "-Dtypemapper.engine.cache=${cache.path}")
+        val result = run(parent, temp)
 
-        assertEquals(0, result.exitCode, "the child JVM failed:\n${result.output}")
-        val engine = File(result.output.lines().first { it.startsWith("ENGINE=") }.removePrefix("ENGINE="))
-        assertTrue(engine.toPath().startsWith(cache.toPath()), "the engine must come from the configured cache, but is $engine")
-        ZipFile(engine).use { zip -> assertTrue(zip.getEntry("nl/stokpop/typemapper/engine/EngineEntry.class") != null) }
+        assertTrue(result.exitCode != 0, "the support files cannot be written to a read-only temp directory")
+        assertTrue("java.io.tmpdir" in result.output, "the error must name java.io.tmpdir:\n${result.output}")
+        assertTrue("typemapper.engine.classpath" in result.output, "the error must name typemapper.engine.classpath:\n${result.output}")
     }
 
     @Test
-    fun `without any writable directory the error names the properties that fix it`(@TempDir parent: File) {
+    fun `an explicit engine jar works when the temp directory is read-only`(@TempDir parent: File) {
         val temp = readOnlyTemp(parent)
+        val engineJar = File(System.getProperty("ktm.engine.jar"))
+        assumeTrue(engineJar.isFile, "the engine jar is built by the build")
 
-        val result = runExtraction(parent, temp)
+        val result = run(parent, temp, "-Dtypemapper.engine.classpath=${engineJar.path}")
 
-        assertTrue(result.exitCode != 0, "extraction cannot succeed without a writable directory")
-        assertTrue("typemapper.engine.cache" in result.output, "the error must name typemapper.engine.cache:\n${result.output}")
-        assertTrue("typemapper.engine.classpath" in result.output, "the error must name typemapper.engine.classpath:\n${result.output}")
+        assertEquals(0, result.exitCode, "the child JVM failed:\n${result.output}")
+        assertTrue("DECLARED=com.example.Child" in result.output, result.output)
     }
 }

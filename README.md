@@ -304,14 +304,14 @@ ast.typeAliasChainOf("com.example.A")                  // -> ["com.example.A", "
 
 ### Engine packaging
 
-`kotlin-type-mapper-analyzer` depends only on the model, the Kotlin standard library and kotlinx.serialization. The analysis engine (`kotlin-compiler-embeddable`, the scripting jar and their libraries, about 67 MB) is not a dependency: it is a resource inside the analyzer jar, which makes the analyzer jar about 61 MB. Its classes are therefore never on the classpath of your application, and cannot shadow classes of a host such as an IDE platform that has its own Kotlin plugin and coroutines (for example `KotlinFileType`, `kotlinx.coroutines` or the scripting classes).
+`kotlin-type-mapper-analyzer` depends only on the model, the Kotlin standard library and kotlinx.serialization. The analysis engine (`kotlin-compiler-embeddable`, the scripting jar and their libraries, about 67 MB) is not a dependency: its files are stored under the `ktm-engine/` prefix inside the analyzer jar, which makes the analyzer jar about 69 MB. Their paths do not match their packages there, so the engine's classes are never on the classpath of your application, and cannot shadow classes of a host such as an IDE platform that has its own Kotlin plugin and coroutines (for example `KotlinFileType`, `kotlinx.coroutines` or the scripting classes). The jar therefore holds about 34,000 class entries that tools see as classes at unusual paths; the JetBrains Plugin Verifier ignores bundled library jars, and the engine's `META-INF/maven` metadata is left out.
 
 How an analysis runs:
 
 - **Engine classes already on the classpath** (the command-line tool, engine tests): the analysis runs in-process.
-- **Otherwise** (the normal case for the library): the embedded engine is extracted once and loaded in a private classloader whose only parent is the JDK. The result crosses the boundary as JSON and is parsed with your copy of the model classes.
-- The first isolated analysis in a JVM extracts the engine to `<java.io.tmpdir>/kotlin-type-mapper-engine-<user>/<content hash>/engine.jar`, next to the plain Kotlin standard library as `stdlib.jar`; the analysed code sees only that standard library, never the classes that are bundled in the engine. Later runs and other processes of the same user reuse it. When a new engine is extracted, cached engines of other versions that are older than 7 days are removed, and so are private directories orphaned by dead processes after a day; a directory that a running process still uses (it holds a lock on `in-use.lock`) is never removed. Without POSIX permissions (Windows) there is no shared cache by default: every process extracts its own private copy.
-- The extracted jar is code that runs with your privileges, so the cache is only trusted when it is safe. On file systems with POSIX permissions the cache directories must be owned by the current user, must not be writable by group or others and must not be symbolic links; a cached jar is only used when its SHA-256 equals that of the embedded engine, and an existing jar is never overwritten. Otherwise the engine is extracted to a fresh private directory (`ktm-engine-private-<random>` in the temp directory, deleted by `KotlinTypeMapper.shutdown()` or on exit) and the cache is skipped. An explicitly configured `typemapper.engine.cache` that is not safe is ignored with a warning. The isolated mode therefore needs a writable directory: if neither the cache nor the temp directory is usable (for example a read-only temp directory), the analysis fails with a message that names `typemapper.engine.cache` and `typemapper.engine.classpath`. A host without any writable directory can ship the engine jar as a plain file and point `typemapper.engine.classpath` at it, which needs no extraction.
+- **Otherwise** (the normal case for the library): the engine is loaded in place from the entries of the analyzer jar, in a private classloader whose only parent is the JDK. Nothing is extracted. The result crosses the boundary as JSON and is parsed with your copy of the model classes.
+- Two small files must exist on disk, because the compiler reads them by path: the plain Kotlin standard library that the analysed code sees (about 2 MB; the analysed code never sees the classes that are bundled in the engine) and the compiler's extension descriptors (about 20 KB). They are written on the first analysis to a new directory `ktm-engine-<random>` in `java.io.tmpdir`, which only the current user can use, and deleted when the engine is closed. Nothing from them is executed. A process that dies before it closes the engine leaves about 2 MB behind, and on Windows a file the compiler still has open cannot be deleted.
+- If the temp directory is not writable, the analysis fails with a message that names `java.io.tmpdir` and `typemapper.engine.classpath`. Pointing `typemapper.engine.classpath` at a plain engine jar needs no files at all.
 
 System properties:
 
@@ -319,7 +319,6 @@ System properties:
 |---|---|
 | `typemapper.isolated=true` | Always use the private classloader, even if the engine classes are visible |
 | `typemapper.engine.classpath=<path>` | Use these jars or directories as the engine instead of the embedded one (path-separated) |
-| `typemapper.engine.cache=<dir>` | Directory for the extracted engine, instead of the per-user directory in the temp directory. Only used when it is private to the current user (see above) |
 
 `IsolatedEngine` is a public class for callers that want to control the engine's lifecycle (`close()` releases the classloader). The functions `KotlinTypeMapper.fromSources` and `fromPaths`, and `analyzeKotlin*`, choose the mode as described above and keep their signatures.
 
@@ -419,7 +418,7 @@ Each type argument has:
 | `SignatureMatcher.kt`, `TypeNameUtils.kt` | `:model` | Pattern-based call-site matching, Java/Kotlin name mapping |
 | `KotlinTypeMapper.kt`, `AnalyzerApi.kt` | `:analyzer` | Public facade (`fromPaths`, `fromSources`, `analyzeKotlin*`) |
 | `EngineAccess.kt` | `:analyzer` | Chooses in-process or isolated execution |
-| `IsolatedEngine.kt`, `EmbeddedEngine.kt` | `:analyzer` | Private classloader, extraction of the embedded engine |
+| `IsolatedEngine.kt`, `EmbeddedEngine.kt` | `:analyzer` | Private classloader, in-place loading of the embedded engine, its two support files |
 | `ClasspathResolver.kt` | `:analyzer` | Resolves Gradle/Maven runtime classpath |
 | `EngineEntry.kt` | `:engine` | Entry point called by the analyzer; returns the result as JSON |
 | `KotlinAnalyzer.kt` | `:engine` | Compiler setup, semantic analysis, entry points |

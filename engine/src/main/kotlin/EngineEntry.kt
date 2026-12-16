@@ -25,27 +25,28 @@ import java.io.File
  * with the caller: the result crosses the loader boundary as a JSON string.
  *
  * [stdlib] is the path of the Kotlin standard library jar that the analysed code sees, or an empty
- * string for the library this engine runs from.
+ * string for the library this engine runs from. [pluginRoot] is a jar or directory with the compiler's
+ * `META-INF/extensions` descriptors, or an empty string for the jar this engine runs from.
  */
 object EngineEntry {
 
     @JvmStatic
-    fun analyzeFileList(stdlib: String, files: List<String>, classpath: List<String>): String =
-        TypedAstJson.toJsonString(analyzeKotlinFileList(files.map { File(it) }, classpath.map { File(it) }, stdlibRoot(stdlib)))
+    fun analyzeFileList(stdlib: String, pluginRoot: String, files: List<String>, classpath: List<String>): String =
+        TypedAstJson.toJsonString(analyzeKotlinFileList(files.map { File(it) }, classpath.map { File(it) }, fileOrNull(stdlib), fileOrNull(pluginRoot)))
 
     @JvmStatic
-    fun analyzeProjectDirectory(stdlib: String, sourceRoot: String, classpath: List<String>): String =
-        TypedAstJson.toJsonString(analyzeKotlinProject(File(sourceRoot), classpath.map { File(it) }, stdlibRoot(stdlib)))
+    fun analyzeProjectDirectory(stdlib: String, pluginRoot: String, sourceRoot: String, classpath: List<String>): String =
+        TypedAstJson.toJsonString(analyzeKotlinProject(File(sourceRoot), classpath.map { File(it) }, fileOrNull(stdlib), fileOrNull(pluginRoot)))
 
     @JvmStatic
-    fun analyzeProjectFiles(stdlib: String, files: List<String>, sourceRoot: String, classpath: List<String>): String =
+    fun analyzeProjectFiles(stdlib: String, pluginRoot: String, files: List<String>, sourceRoot: String, classpath: List<String>): String =
         TypedAstJson.toJsonString(
-            analyzeKotlinProject(files.map { File(it) }, File(sourceRoot), classpath.map { File(it) }, stdlibRoot(stdlib))
+            analyzeKotlinProject(files.map { File(it) }, File(sourceRoot), classpath.map { File(it) }, fileOrNull(stdlib), fileOrNull(pluginRoot))
         )
 
     @JvmStatic
-    fun analyzeSources(stdlib: String, sources: Map<String, String>, classpath: List<String>): String =
-        TypedAstJson.toJsonString(analyzeKotlinSources(sources, classpath.map { File(it) }, stdlibRoot(stdlib)))
+    fun analyzeSources(stdlib: String, pluginRoot: String, sources: Map<String, String>, classpath: List<String>): String =
+        TypedAstJson.toJsonString(analyzeKotlinSources(sources, classpath.map { File(it) }, fileOrNull(stdlib), fileOrNull(pluginRoot)))
 
-    private fun stdlibRoot(stdlib: String): File? = stdlib.takeIf { it.isNotEmpty() }?.let { File(it) }
+    private fun fileOrNull(path: String): File? = path.takeIf { it.isNotEmpty() }?.let { File(it) }
 }

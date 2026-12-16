@@ -31,19 +31,39 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+// The compiler's extension descriptors as a small jar: the compiler reads them by path, so they are written to disk
+// when the engine starts (see EmbeddedEngine).
+val pluginRootJar by tasks.registering(Zip::class) {
+    dependsOn(engineJar)
+    from({ engineJar.files.map { zipTree(it) } }) {
+        include("META-INF/extensions/*.xml")
+    }
+    archiveFileName.set("plugin-root.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("ktm-support"))
+}
+
 tasks.processResources {
-    from(engineJar) {
+    dependsOn(engineJar)
+    // The engine's entries are stored as they are under ktm-engine/, so IsolatedEngine can load them in place.
+    // Their paths do not match their packages there, so they are not visible on a consumer's classpath.
+    from({ engineJar.files.map { zipTree(it) } }) {
         into("ktm-engine")
-        rename { "engine.jar" }
+        exclude("META-INF/MANIFEST.MF", "META-INF/maven/**", "META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA")
     }
     from(stdlibJar) {
-        into("ktm-engine")
+        into("ktm-support")
         rename { "stdlib.jar" }
+    }
+    from(pluginRootJar) {
+        into("ktm-support")
     }
 }
 
 tasks.test {
     useJUnitPlatform()
+    // The engine as a plain jar, for the tests of an explicitly given engine classpath.
+    dependsOn(engineJar)
+    systemProperty("ktm.engine.jar", engineJar.singleFile.path)
 }
 
 // Tests that need the engine on the classpath, which the normal tests deliberately do not have.
@@ -59,6 +79,21 @@ testing {
     }
 }
 
+// Tests against the packaged jar, as a consumer has it: the build output directories are not on this classpath.
+testing {
+    suites {
+        register<JvmTestSuite>("packagedJarTest") {
+            useJUnitJupiter("5.14.4")
+            dependencies {
+                implementation(files(tasks.jar))
+                implementation(project(":model"))
+                implementation("org.jetbrains.kotlin:kotlin-stdlib:2.4.10")
+                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
+            }
+        }
+    }
+}
+
 kotlin {
     target {
         compilations.getByName("engineOnClasspathTest").associateWith(compilations.getByName("main"))
@@ -66,7 +101,7 @@ kotlin {
 }
 
 tasks.check {
-    dependsOn(testing.suites.named("engineOnClasspathTest"))
+    dependsOn(testing.suites.named("engineOnClasspathTest"), testing.suites.named("packagedJarTest"))
 }
 
 mavenPublishing {
