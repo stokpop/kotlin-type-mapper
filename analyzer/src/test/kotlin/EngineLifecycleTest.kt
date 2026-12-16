@@ -78,14 +78,17 @@ class EngineLifecycleTest {
         assertEquals(1, copies.size)
         assertTrue(copies.single().isFile, "the private copy must exist while the engine is in use")
         KotlinTypeMapper.shutdown()
-        assertFalse(copies.single().exists(), "shutdown must delete the private copy")
-        assertFalse(copies.single().parentFile.exists(), "shutdown must delete the private directory")
-        assertTrue(EmbeddedEngine.privateCopies().isEmpty())
+        assertTrue(EmbeddedEngine.privateCopies().isEmpty(), "shutdown must forget the private copies")
+        // Windows cannot delete a jar that is still open; there it is left for the orphan sweep.
+        if (posix) {
+            assertFalse(copies.single().exists(), "shutdown must delete the private copy")
+            assertFalse(copies.single().parentFile.exists(), "shutdown must delete the private directory")
+        }
     }
 
     @Test
     fun `shutdown leaves the shared cache in place for other processes`() {
-        // Not @TempDir: the engine jar can stay open until the next garbage collection, which blocks deleting it on Windows.
+        // Not @TempDir: the engine jar can stay open, which blocks deleting it on Windows and would fail the test.
         val cache = Files.createTempDirectory("ktm-lifecycle-cache-").toFile()
         try {
             KotlinTypeMapper.shutdown()
@@ -99,7 +102,6 @@ class EngineLifecycleTest {
             assertTrue(EmbeddedEngine.privateCopies().isEmpty())
         } finally {
             System.clearProperty(EmbeddedEngine.CACHE_PROPERTY)
-            System.gc()
             cache.deleteRecursively()
         }
     }

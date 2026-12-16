@@ -67,8 +67,6 @@ internal object EmbeddedEngine {
     private const val BUFFER_SIZE = 64 * 1024
     private const val HASH_LENGTH = 16
     private const val PRIVATE_PREFIX = "ktm-engine-private-"
-    private const val RELEASE_RETRIES = 10
-    private const val RELEASE_RETRY_MILLIS = 200L
     private val HASH_DIRECTORY = Regex("[0-9a-f]{$HASH_LENGTH}")
 
     /** Whether the default is a cache shared between processes. Off where ownership cannot be checked. */
@@ -240,19 +238,9 @@ internal object EmbeddedEngine {
      */
     internal fun release() {
         val directories = synchronized(privateDirectories) { privateDirectories.toList().also { privateDirectories.clear() } }
-        var remaining = directories.filterNot { deleteEngineDirectory(it) }
-        // Closing the classloader does not release every handle the compiler holds on the jar; they are
-        // closed when the garbage is collected. Where an open file cannot be deleted (Windows) that is
-        // worth one collection and a few short retries. What is still locked is swept by a later run.
-        var attempts = 0
-        while (remaining.isNotEmpty() && attempts < RELEASE_RETRIES) {
-            if (attempts == 0) {
-                System.gc()
-            }
-            Thread.sleep(RELEASE_RETRY_MILLIS)
-            remaining = remaining.filterNot { deleteEngineDirectory(it) }
-            attempts++
-        }
+        // Closing the classloader does not close every handle on the jar (an open file descriptor remains on
+        // Linux), so on Windows the delete can fail. Such a copy is left for a later orphan sweep.
+        directories.forEach { deleteEngineDirectory(it) }
     }
 
     /** Creates [directory] for the current user only if it does not exist, and returns it if it is safe to use. */
