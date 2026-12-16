@@ -15,6 +15,7 @@
  */
 import nl.stokpop.typemapper.analyzer.KotlinTypeMapper
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.File
 
@@ -25,6 +26,8 @@ class CliEngineModeTest {
 
     @Test
     fun `the command-line tool runs the engine in process and writes no support files`() {
+        // Only this JVM may write here, or the comparison below would see the files of other processes.
+        assertTrue(System.getProperty("java.io.tmpdir").endsWith("test-tmp"), "the test JVM needs its own temp directory")
         val before = supportDirectories()
 
         val ast = KotlinTypeMapper.fromSources(mapOf("Cli.kt" to "package com.example\n\nclass Cli"))

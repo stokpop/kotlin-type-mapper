@@ -89,4 +89,35 @@ class PackagedJarTest {
             assertTrue(names.none { it.startsWith("ktm-engine/META-INF/maven/") }, "the bundled library metadata must not be in the jar")
         }
     }
+
+    // The engines share the analyzer jar. Closing one must not break the other, which loads classes and resources lazily.
+    @Test
+    fun `closing one engine does not break another engine that reads the same jar`() {
+        val survivor = IsolatedEngine()
+        val closed = IsolatedEngine()
+        try {
+            survivor.analyzeSources(sources)
+            closed.analyzeSources(sources)
+
+            closed.close()
+
+            // Classes and resources the survivor has not read yet must still be readable.
+            val loader = survivor.internal("engineClassLoader") as ClassLoader
+            assertEquals("org.jetbrains.kotlin.cli.jvm.K2JVMCompiler", loader.loadClass("org.jetbrains.kotlin.cli.jvm.K2JVMCompiler").name)
+            assertTrue(loader.getResourceAsStream("META-INF/extensions/compiler.xml")!!.use { it.readBytes() }.isNotEmpty())
+            assertEquals(listOf("com.example.Packaged"), survivor.analyzeSources(sources).files.single().declarations.map { it.fqName })
+        } finally {
+            survivor.close()
+            closed.close()
+        }
+    }
+
+    @Test
+    fun `an engine can be created again after the engine before it was closed`() {
+        repeat(3) {
+            IsolatedEngine().use { engine ->
+                assertEquals(listOf("com.example.Packaged"), engine.analyzeSources(sources).files.single().declarations.map { it.fqName })
+            }
+        }
+    }
 }

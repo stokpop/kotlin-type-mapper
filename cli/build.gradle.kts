@@ -23,6 +23,11 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    // An own temp directory for the test JVM, set before it starts, so a test that checks for files in it sees only its
+    // own files and not those of other processes, for example the analyzer tests of a parallel build.
+    val testTemp = layout.buildDirectory.dir("test-tmp")
+    doFirst { testTemp.get().asFile.mkdirs() }
+    jvmArgs("-Djava.io.tmpdir=${testTemp.get().asFile.path}")
 }
 
 application {
