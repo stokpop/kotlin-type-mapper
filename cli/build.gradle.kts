@@ -28,6 +28,10 @@ tasks.test {
     val testTemp = layout.buildDirectory.dir("test-tmp")
     doFirst { testTemp.get().asFile.mkdirs() }
     jvmArgs("-Djava.io.tmpdir=${testTemp.get().asFile.path}")
+    // The built shaded jar, which PackagedCliTest runs: it is what a user downloads.
+    val cliJar = tasks.shadowJar.flatMap { it.archiveFile }
+    dependsOn(tasks.shadowJar)
+    doFirst { systemProperty("ktm.cli.jar", cliJar.get().asFile.path) }
 }
 
 application {

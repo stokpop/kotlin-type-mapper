@@ -184,7 +184,9 @@ Limits and not verified:
   pruning by the classes one run loaded broke other inputs. Measured while the engine jar itself was the analysed code's
   standard library: dropping even `kotlin/TypeAliasesKt` made `IllegalArgumentException(...)` resolve to `java.lang`
   instead of `kotlin`. The embedded engine now analyses against the plain `stdlib.jar`, but the in-process mode (the CLI,
-  tests) still uses the jar the engine runs from, so nothing outside the listed packages is pruned. `EngineJarContentTest`
+  tests) still uses the jar the engine runs from: a CLI jar built without `kotlin/TypeAliasesKt` resolves the same
+  fixture to `java.lang` (measured), so nothing outside the listed packages is pruned. `PackagedCliTest` runs the built
+  CLI jar on that fixture, with an explicit empty classpath, and checks that the pruned packages are absent. `EngineJarContentTest`
   pins the list. A K2 engine needs `fir` again.
 - After an analysis the engine may leave non-daemon threads of the compiler's application layer alive;
   callers that rely on the JVM ending on its own must call `System.exit`. Not measured for the K1 engine.
