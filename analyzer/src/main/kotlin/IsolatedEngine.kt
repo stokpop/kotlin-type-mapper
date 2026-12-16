@@ -93,6 +93,7 @@ class IsolatedEngine private constructor(private val source: Source) : AutoClose
             }
             is Source.Embedded -> {
                 support = EmbeddedEngine.createSupport()
+                retainEmbedded(source.url)
                 listOf(source.url)
             }
         }
@@ -112,17 +113,27 @@ class IsolatedEngine private constructor(private val source: Source) : AutoClose
     @Synchronized
     override fun close() {
         try {
-            // The loader of an embedded engine reads through the JDK's shared, cached JarFile of the analyzer jar. Closing
-            // the loader closes that JarFile for every other loader on the same jar and cuts the streams they hold, so it
-            // is only dropped and collected with its classes. A loader over explicit jars has a JarFile of its own.
-            if (source is Source.Jars) {
-                engineLoader?.close()
+            val loader = engineLoader
+            if (loader != null && isLastUser()) {
+                loader.close()
             }
         } finally {
             engineLoader = null
             support?.close()
             support = null
         }
+    }
+
+    /**
+     * The loaders of all embedded engines on one jar read through the JDK's shared, cached JarFile, and closing a loader
+     * closes that JarFile for all of them and cuts the streams they hold. So an embedded engine's loader is closed only
+     * when no other engine uses the jar any more, which also releases the jar: a jar that stays cached is read stale
+     * when it is replaced at the same path, and Windows cannot delete it. The loaders of other engines are dropped.
+     * A loader over explicit jars has a JarFile of its own and is always closed.
+     */
+    private fun isLastUser(): Boolean = when (source) {
+        is Source.Jars -> true
+        is Source.Embedded -> releaseEmbedded(source.url)
     }
 
     private fun invokeEntry(method: String, parameterTypes: List<Class<*>>, vararg arguments: Any): String {
@@ -138,6 +149,26 @@ class IsolatedEngine private constructor(private val source: Source) : AutoClose
     }
 
     companion object {
+        private val embeddedUsers = HashMap<String, Int>()
+
+        private fun retainEmbedded(url: URL) {
+            synchronized(embeddedUsers) { embeddedUsers.merge(url.toExternalForm(), 1, Int::plus) }
+        }
+
+        /** Returns whether no other engine uses the embedded jar at [url] any more. */
+        private fun releaseEmbedded(url: URL): Boolean =
+            synchronized(embeddedUsers) {
+                val key = url.toExternalForm()
+                val remaining = (embeddedUsers[key] ?: 1) - 1
+                if (remaining <= 0) {
+                    embeddedUsers.remove(key)
+                    true
+                } else {
+                    embeddedUsers[key] = remaining
+                    false
+                }
+            }
+
         /** Path-separated engine jars and directories, overriding the embedded engine. */
         const val ENGINE_CLASSPATH_PROPERTY = "typemapper.engine.classpath"
 
