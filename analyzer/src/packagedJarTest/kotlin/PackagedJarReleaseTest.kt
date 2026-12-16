@@ -19,9 +19,6 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
-import java.io.InputStream
-import java.net.URL
-import java.net.URLClassLoader
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.Deflater
@@ -38,14 +35,6 @@ import java.util.zip.ZipOutputStream
 class PackagedJarReleaseTest {
 
     private val sources = mapOf("Release.kt" to "package com.example\n\nclass Release")
-
-    private fun analyzerJar(): File =
-        System.getProperty("java.class.path").split(File.pathSeparator).map { File(it) }.single { it.name.startsWith("analyzer-") && it.extension == "jar" }
-
-    /** The classpath of the test without the analyzer jar, plus the copy to host it from. */
-    private fun hostUrls(copy: File): Array<URL> =
-        (System.getProperty("java.class.path").split(File.pathSeparator).map { File(it) }.filter { it != analyzerJar() } + copy)
-            .map { it.toURI().toURL() }.toTypedArray()
 
     private fun openHandles(jar: File): Int {
         val target = jar.toPath().toRealPath().toString()
@@ -68,32 +57,6 @@ class PackagedJarReleaseTest {
             }
         }
         original.delete()
-    }
-
-    /**
-     * The loader of a host. `URLClassLoader.getResourceAsStream` registers the JDK's shared JarFile of a `jar:` URL, and
-     * closing the loader would then close it, which would hide the leak; the plugin loader of an IDE does not do that.
-     */
-    private class PluginLikeLoader(urls: Array<URL>) : URLClassLoader(urls, ClassLoader.getPlatformClassLoader()) {
-        override fun getResourceAsStream(name: String): InputStream? = getResource(name)?.openStream()
-    }
-
-    /** An engine created by the hosted copy of the analyzer. */
-    private class HostedEngine(host: ClassLoader) {
-        private val engineClass = host.loadClass("nl.stokpop.typemapper.analyzer.IsolatedEngine")
-        private val engine = engineClass.getConstructor().newInstance()
-
-        fun analyze(): String =
-            engineClass.getMethod("analyzeSourcesToJson", Map::class.java, List::class.java)
-                .invoke(engine, mapOf("Release.kt" to "package com.example\n\nclass Release"), emptyList<File>()) as String
-
-        fun marker(): String {
-            val loader = engineClass.declaredMethods.single { it.name.startsWith("engineClassLoader") }.also { it.isAccessible = true }.invoke(engine) as ClassLoader
-            return loader.getResourceAsStream("engine.marker")!!.use { String(it.readBytes()) }
-        }
-
-
-        fun close() = (engine as AutoCloseable).close()
     }
 
     private fun linuxOnly() = assumeTrue(Files.isDirectory(Path.of("/proc/self/fd")), "counts the open handles of this process through /proc")

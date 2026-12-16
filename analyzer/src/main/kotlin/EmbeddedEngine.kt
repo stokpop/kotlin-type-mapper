@@ -33,13 +33,25 @@ import java.nio.file.Path
  */
 internal object EmbeddedEngine {
 
-    private const val MARKER = "/ktm-engine/engine.marker"
+    private const val MARKER_NAME = "engine.marker"
+    private const val MARKER = "/ktm-engine/$MARKER_NAME"
     private const val STDLIB = "/ktm-support/stdlib.jar"
     private const val PLUGIN_ROOT = "/ktm-support/plugin-root.jar"
 
-    /** The directory URL of the engine's entries inside this library, or null when none is embedded. */
+    /**
+     * The directory URL of the engine's entries inside this library, or null when none is embedded.
+     *
+     * The loader of a host can hand out URLs with a stream handler of its own: the plugin loader of IntelliJ does, and
+     * its connection logs "Do not use URL connection as JarURLConnection" and opens the jar again whenever the JDK asks
+     * it for the JarFile, which is for every class and resource. A URL derived from such a URL inherits the handler, so
+     * the URL of a `jar:` entry is built from its text, which gets the JDK's own handler.
+     */
     @Suppress("DEPRECATION")
-    fun engineUrl(): URL? = EmbeddedEngine::class.java.getResource(MARKER)?.let { URL(it, ".") }
+    fun engineUrl(): URL? {
+        val marker = EmbeddedEngine::class.java.getResource(MARKER) ?: return null
+        val text = marker.toExternalForm()
+        return if (text.startsWith("jar:file:") && text.endsWith(MARKER_NAME)) URL(text.removeSuffix(MARKER_NAME)) else URL(marker, ".")
+    }
 
     /** The files of one engine: a private directory with the standard library and the compiler descriptors. */
     class Support internal constructor(val directory: Path) : AutoCloseable {
