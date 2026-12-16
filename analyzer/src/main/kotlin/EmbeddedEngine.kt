@@ -56,8 +56,8 @@ import java.time.Duration
  * Without POSIX permissions the default is always a private directory per process, because the
  * ownership of a shared directory cannot be checked there.
  *
- * Lifecycle: a private copy exists from the first analysis until [release] (called by
- * `KotlinTypeMapper.shutdown`, after the engine classloader is closed). A shared cache jar is never
+ * Lifecycle: a private copy exists from the moment the engine is created until [release] (called by
+ * `IsolatedEngine.close`, after its classloader is closed, for the jars of that engine only). A shared cache jar is never
  * deleted by a running process; extraction removes cached engines of other versions that are older
  * than [staleAfter], and private directories orphaned by dead processes older than [orphanAfter].
  */
@@ -233,11 +233,16 @@ internal object EmbeddedEngine {
         synchronized(privateDirectories) { privateDirectories.map { it.resolve("engine.jar").toFile() } }
 
     /**
-     * Deletes the private copies of this process. The engine classloader must be closed first: on Windows
-     * a jar that is still open cannot be deleted, and it is then left for a later sweep.
+     * Deletes the private copies among [jars], and only those: another engine of this process may own the
+     * others. The engine classloader must be closed first: on Windows a jar that is still open cannot be
+     * deleted, and it is then left for a later sweep.
      */
-    internal fun release() {
-        val directories = synchronized(privateDirectories) { privateDirectories.toList().also { privateDirectories.clear() } }
+    internal fun release(jars: List<File>) {
+        val owned = jars.map { it.toPath().toAbsolutePath().normalize() }
+        val directories = synchronized(privateDirectories) {
+            privateDirectories.filter { it.resolve("engine.jar").toAbsolutePath().normalize() in owned }
+                .also { privateDirectories.removeAll(it.toSet()) }
+        }
         // Closing the classloader does not close every handle on the jar (an open file descriptor remains on
         // Linux), so on Windows the delete can fail. Such a copy is left for a later orphan sweep.
         directories.forEach { deleteEngineDirectory(it) }

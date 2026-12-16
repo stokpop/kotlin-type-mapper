@@ -30,7 +30,8 @@ import java.net.URLClassLoader
  * from [engineClasspath] only. Results cross the boundary as JSON and are parsed with the
  * caller's own model classes.
  *
- * The engine classloader is created on first use and reused; call [close] to release it.
+ * The engine classloader is created on first use and reused; call [close] to release it. [close] also
+ * deletes the private copy of the engine jar that this engine extracted, so an engine is not reusable after it.
  */
 class IsolatedEngine(private val engineClasspath: List<File> = defaultEngineClasspath()) : AutoCloseable {
 
@@ -78,10 +79,15 @@ class IsolatedEngine(private val engineClasspath: List<File> = defaultEngineClas
         return created
     }
 
+    /** Closes the classloader and deletes the private copies of the engine jar that this engine owns. */
     @Synchronized
     override fun close() {
-        engineLoader?.close()
-        engineLoader = null
+        try {
+            engineLoader?.close()
+        } finally {
+            engineLoader = null
+            EmbeddedEngine.release(engineClasspath)
+        }
     }
 
     private fun invokeEntry(method: String, parameterTypes: List<Class<*>>, vararg arguments: Any): String {

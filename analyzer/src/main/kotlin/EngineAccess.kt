@@ -30,8 +30,8 @@ import java.util.concurrent.locks.ReentrantReadWriteLock
  *
  * Lifecycle of the isolated engine: one per process, created by the first analysis and shared by all
  * callers. Analyses run concurrently under a read lock; [shutdown] takes the write lock, so it waits
- * for running analyses, then closes the engine classloader and deletes this process's private engine
- * copies. A later analysis creates a new engine. A shutdown hook does the same when the JVM exits,
+ * for running analyses, then closes the engine classloader and deletes the private engine copy that
+ * engine owns. A later analysis creates a new engine. A shutdown hook does the same when the JVM exits,
  * and is removed again by [shutdown] so that it does not keep a host's classloader alive.
  */
 internal object EngineAccess {
@@ -64,7 +64,7 @@ internal object EngineAccess {
     }
 
     /**
-     * Closes the isolated engine and deletes this process's private engine copies. Safe to call at any time
+     * Closes the shared isolated engine, which deletes its own private engine copy. Safe to call at any time
      * and more than once; the next analysis creates a new engine. Must not be called from inside an analysis.
      */
     fun shutdown() {
@@ -82,7 +82,6 @@ internal object EngineAccess {
             isolatedEngine?.close()
         } finally {
             isolatedEngine = null
-            EmbeddedEngine.release()
         }
     }
 

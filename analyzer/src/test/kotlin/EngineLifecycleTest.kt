@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import nl.stokpop.typemapper.analyzer.EmbeddedEngine
+import nl.stokpop.typemapper.analyzer.IsolatedEngine
 import nl.stokpop.typemapper.analyzer.KotlinTypeMapper
 import nl.stokpop.typemapper.analyzer.analyzeKotlinSources
 import org.junit.jupiter.api.AfterEach
@@ -47,6 +48,7 @@ class EngineLifecycleTest {
         System.clearProperty(EmbeddedEngine.CACHE_PROPERTY)
         EmbeddedEngine.sharedCacheByDefault = posix
         KotlinTypeMapper.shutdown()
+        EmbeddedEngine.release(EmbeddedEngine.privateCopies())
     }
 
     @Test
@@ -84,6 +86,26 @@ class EngineLifecycleTest {
             assertFalse(copies.single().exists(), "shutdown must delete the private copy")
             assertFalse(copies.single().parentFile.exists(), "shutdown must delete the private directory")
         }
+    }
+
+    @Test
+    fun `shutdown does not release the private copy of an independently created engine`() {
+        KotlinTypeMapper.shutdown()
+        EmbeddedEngine.sharedCacheByDefault = false
+        analyzeOnce()
+        val shared = EmbeddedEngine.privateCopies().single()
+
+        IsolatedEngine().use { own ->
+            val copy = (EmbeddedEngine.privateCopies() - shared).single()
+            KotlinTypeMapper.shutdown()
+
+            assertTrue(copy.isFile, "shutdown must leave the copy of an engine it does not own")
+            assertEquals(listOf("com.example.Life"), own.analyzeSources(sources).files.single().declarations.map { it.fqName })
+            if (posix) {
+                assertFalse(shared.exists(), "shutdown releases the copy of the engine it closed")
+            }
+        }
+        assertTrue(EmbeddedEngine.privateCopies().isEmpty(), "closing the engine releases its own copy")
     }
 
     @Test

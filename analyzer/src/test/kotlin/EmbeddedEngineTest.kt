@@ -15,6 +15,7 @@
  */
 import nl.stokpop.typemapper.analyzer.EmbeddedEngine
 import nl.stokpop.typemapper.analyzer.defaultCacheName
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -36,6 +37,12 @@ import java.util.concurrent.Executors
 import java.util.zip.ZipFile
 
 class EmbeddedEngineTest {
+
+    // These tests extract engines without an IsolatedEngine, so nothing else releases their private copies.
+    @AfterEach
+    fun releasePrivateCopies() {
+        EmbeddedEngine.release(EmbeddedEngine.privateCopies())
+    }
 
     private fun <T> withCache(cache: File, action: () -> T): T {
         System.setProperty(EmbeddedEngine.CACHE_PROPERTY, cache.path)

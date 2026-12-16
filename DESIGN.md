@@ -134,7 +134,7 @@ Isolated execution:
 - Engine lifecycle: one isolated engine per process, created by the first analysis and shared by all callers.
   Analyses run concurrently under a read lock. `KotlinTypeMapper.shutdown()` takes the write lock, so it waits
   for running analyses, closes the engine classloader (this releases the jar and the compiler's memory) and
-  then deletes this process's private copies; a later analysis creates a new engine. Closing the classloader does not close every handle on the engine jar (an open file descriptor remains, measured on Linux; the holder is not identified), which blocks deleting it on Windows. Deletion is attempted once, without forcing a garbage collection; a jar that is still locked is left for the orphan sweep after a day. A shared cache jar is
+  then deletes the private copy that engine owns (an `IsolatedEngine` you created yourself releases only its own copy, in `close()`, and is not reusable afterwards); a later analysis creates a new engine. Closing the classloader does not close every handle on the engine jar (an open file descriptor remains, measured on Linux; the holder is not identified), which blocks deleting it on Windows. Deletion is attempted once, without forcing a garbage collection; a jar that is still locked is left for the orphan sweep after a day. A shared cache jar is
   never deleted by a running process. A JVM shutdown hook does the same on exit; `shutdown()` removes the
   hook again so that it does not keep a host's classloader alive, which is why an IDE plugin should call
   `shutdown()` when it unloads. A failed extraction or load is not remembered; the next call retries.
