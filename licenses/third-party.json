@@ -174,34 +174,6 @@
       "licenseText": "protobuf-BSD-3-Clause.txt"
     },
     {
-      "name": "ANTLR JavaScript grammar (derived code)",
-      "license": "MIT",
-      "url": "https://github.com/antlr/grammars-v4",
-      "packages": [
-        "org/jetbrains/kotlin/js/parser/antlr/"
-      ],
-      "licenseText": "antlr-js-grammar-MIT.txt"
-    },
-    {
-      "name": "Dart compiler JavaScript AST (derived code)",
-      "license": "BSD-3-Clause",
-      "url": "https://github.com/dart-lang/sdk",
-      "packages": [
-        "org/jetbrains/kotlin/js/backend/ast/"
-      ],
-      "licenseText": "dart-BSD-3-Clause.txt"
-    },
-    {
-      "name": "Rhino (derived code, via GWT)",
-      "license": "NPL-1.1",
-      "url": "https://github.com/mozilla/rhino",
-      "packages": [
-        "org/jetbrains/kotlin/js/parser/ErrorReporter"
-      ],
-      "licenseText": "rhino-NPL-1.1.txt",
-      "note": "File-level copyleft. The source of these files is in the Kotlin repository: https://github.com/JetBrains/kotlin/tree/v2.4.10/js/js.parser/src/org/jetbrains/kotlin/js/parser"
-    },
-    {
       "name": "ThreeTenBP (derived code in the Kotlin standard library)",
       "license": "BSD-3-Clause",
       "url": "https://github.com/ThreeTen/threetenbp",

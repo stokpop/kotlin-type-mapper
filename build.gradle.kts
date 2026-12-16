@@ -250,18 +250,31 @@ tasks.register("verifyLicenseFiles") {
                         }
                     }
                 }
-                if (path in setOf(":engine", ":cli")) {
-                    val compilerVersion = text("META-INF/compiler.version")?.trim()
+                if (path in setOf(":engine", ":cli", ":analyzer")) {
+                    // The engine's entries: at the root of its own jar and of the CLI jar, under ktm-engine/ in the analyzer jar.
+                    val enginePrefix = if (path == ":analyzer") "ktm-engine/" else ""
+                    val compilerVersion = text("${enginePrefix}META-INF/compiler.version")?.trim()
                     if (compilerVersion != reviewedAgainst) {
                         problems.add("${jar.name}: bundles Kotlin compiler $compilerVersion, but licenses/third-party.json was reviewed against $reviewedAgainst; review the bundled libraries and update the file")
                     }
-                    zip.entries().asSequence().map { it.name }.filter { !it.endsWith("/") && relocatedRoot.matches(it) }
+                    val engineEntries = zip.entries().asSequence().map { it.name }
+                        .filter { !it.endsWith("/") && it.startsWith(enginePrefix) }.map { it.removePrefix(enginePrefix) }.toList()
+                    engineEntries.filter { relocatedRoot.matches(it) }
                         .filter { name -> inventoried.none { name.startsWith(it) } }
                         .map { it.split('/').take(6).joinToString("/") }.distinct().sorted().take(20).forEach {
                             problems.add("${jar.name}: bundled library $it is not in licenses/third-party.json")
                         }
+                    // The other way round: a component that is listed but no longer bundled would still be named in the
+                    // notices and the SBOM, for example after a part of the compiler was left out of the jar.
+                    inventory.filter { c -> (c["packages"] as List<*>).none { p -> engineEntries.any { it.startsWith(p as String) } } }.forEach {
+                        problems.add("${jar.name}: licenses/third-party.json lists ${it["name"]}, but the jar bundles none of its packages; remove it")
+                    }
                 }
             }
+        }
+        val referencedTexts = inventory.flatMap { listOfNotNull(it["licenseText"] as String?, it["noticeText"] as String?) }.toSet()
+        thirdPartyTexts.list().orEmpty().filter { it !in referencedTexts }.sorted().forEach {
+            problems.add("licenses/third-party/$it is not used by any component of licenses/third-party.json; remove it")
         }
         check(problems.isEmpty()) { "Licence files are incomplete:\n" + problems.joinToString("\n") { "  - $it" } }
     }

@@ -4,7 +4,7 @@ Copyright 2026 Peter Paul Bakker, Stokpop Software Solutions
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
 Some jars of this product contain third-party software. The command-line tool jar bundles its
-dependencies, and the analyzer jar embeds the analysis engine, which bundles the Kotlin compiler and
+dependencies, and the analyzer jar contains the analysis engine, which bundles the Kotlin compiler and
 its libraries. Their licences are listed in META-INF/licenses/index.html inside those jars, together
 with a copy of each licence file that the libraries ship. Libraries that the Kotlin compiler bundles inside its own jars are listed, with their licences and notices, in META-INF/THIRD-PARTY-NOTICES.txt.
 
