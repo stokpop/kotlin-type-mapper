@@ -159,7 +159,7 @@ internal object EngineAccess {
         }
 
     private fun call(method: String, parameterTypes: List<Class<*>>, vararg arguments: Any): String =
-        invokeEngineEntry(ownLoader, method, parameterTypes, arguments.toList(), "")
+        invokeEngineEntry(ownLoader, method, parameterTypes, arguments.toList(), "", "")
 
     private fun parse(json: String): TypedAst = TypedAstJson.fromString(json)
 

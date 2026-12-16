@@ -14,243 +14,110 @@
  * limitations under the License.
  */
 import nl.stokpop.typemapper.analyzer.EmbeddedEngine
-import nl.stokpop.typemapper.analyzer.defaultCacheName
-import org.junit.jupiter.api.AfterEach
-import org.junit.jupiter.api.Assertions.assertArrayEquals
+import nl.stokpop.typemapper.analyzer.IsolatedEngine
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.io.TempDir
 import java.io.File
-import java.io.InputStream
 import java.nio.file.FileSystems
 import java.nio.file.Files
-import java.nio.file.attribute.PosixFilePermission
 import java.nio.file.attribute.PosixFilePermissions
-import java.security.MessageDigest
-import java.util.concurrent.Callable
-import java.util.concurrent.Executors
 import java.util.zip.ZipFile
 
+/**
+ * The engine is not extracted: its classes are loaded in place from the entries under `ktm-engine/` of this
+ * library. Only two small files must exist on disk, because the compiler reads them by path: the standard
+ * library the analysed code sees and the compiler's extension descriptors.
+ */
 class EmbeddedEngineTest {
 
-    // These tests extract engines without an IsolatedEngine, so nothing else releases their private copies.
-    @AfterEach
-    fun releasePrivateCopies() {
-        EmbeddedEngine.releaseAll()
-    }
+    private val sources = mapOf("Embedded.kt" to "package com.example\n\nclass Embedded")
 
-    private fun <T> withCache(cache: File, action: () -> T): T {
-        System.setProperty(EmbeddedEngine.CACHE_PROPERTY, cache.path)
-        try {
-            return action()
-        } finally {
-            System.clearProperty(EmbeddedEngine.CACHE_PROPERTY)
+    private val posix = "posix" in FileSystems.getDefault().supportedFileAttributeViews()
+
+    private fun fqNames(engine: IsolatedEngine) = engine.analyzeSources(sources).files.single().declarations.map { it.fqName }
+
+    @Test
+    fun `the engine is loaded in place and no engine jar is extracted`() {
+        IsolatedEngine().use { engine ->
+            assertEquals(listOf("com.example.Embedded"), fqNames(engine))
+
+            val urls = engine.engineUrls()
+            assertEquals(1, urls.size)
+            assertTrue(urls.single().path.endsWith("/ktm-engine/"), "the engine must load from the embedded entries: ${urls.single()}")
+            val names = engine.supportDirectory()!!.toFile().list()!!.sorted()
+            assertEquals(listOf("plugin-root.jar", "stdlib.jar"), names, "only the two support files are written to disk")
         }
     }
 
-    private fun sha256(stream: InputStream): String =
-        stream.use { input ->
-            val digest = MessageDigest.getInstance("SHA-256")
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) {
-                    break
-                }
-                digest.update(buffer, 0, read)
+    @Test
+    fun `the support files are the plain standard library and the compiler descriptors`() {
+        IsolatedEngine().use { engine ->
+            fqNames(engine)
+            val directory = engine.supportDirectory()!!.toFile()
+
+            ZipFile(File(directory, "stdlib.jar")).use { zip ->
+                assertNotNull(zip.getEntry("kotlin/Unit.class"))
+                assertNull(zip.getEntry("nl/stokpop/typemapper/engine/EngineEntry.class"), "the standard library must not contain the engine")
+                assertNull(zip.getEntry("org/jetbrains/kotlin/psi/KtFile.class"), "nor the compiler")
             }
-            digest.digest().joinToString("") { "%02x".format(it) }
-        }
-
-    private val embeddedDigest: String by lazy {
-        sha256(EmbeddedEngine::class.java.getResourceAsStream("/ktm-engine/engine.jar")!!)
-    }
-
-    private fun hasEmbeddedContent(file: File): Boolean = file.isFile && sha256(file.inputStream()) == embeddedDigest
-
-    private fun isPosix(): Boolean = "posix" in FileSystems.getDefault().supportedFileAttributeViews()
-
-    private fun ownerOnly() = PosixFilePermissions.fromString("rwx------")
-
-    private fun discard(used: File, cache: File) {
-        if (!used.toPath().startsWith(cache.toPath())) {
-            used.parentFile.deleteRecursively()
-        }
-    }
-
-    @Test
-    fun `extraction yields a jar with the engine entry and is idempotent`(@TempDir cache: File) {
-        val (first, second) = withCache(cache) { EmbeddedEngine.extract() to EmbeddedEngine.extract() }
-
-        assertNotNull(first, "the engine must be embedded in the library")
-        assertEquals(first, second, "the same content must land in the same place")
-        ZipFile(first!!).use { zip ->
-            assertNotNull(zip.getEntry("nl/stokpop/typemapper/engine/EngineEntry.class"))
-        }
-        assertEquals(1, cache.listFiles { file -> file.isDirectory }!!.size, "one content directory only")
-        assertEquals(0, first.parentFile.listFiles { file -> file.name.endsWith(".tmp") }!!.size, "no temporary files left")
-    }
-
-    @Test
-    fun `extraction into two caches gives the same content name`(@TempDir first: File, @TempDir second: File) {
-        val a = withCache(first) { EmbeddedEngine.extract()!! }
-        val b = withCache(second) { EmbeddedEngine.extract()!! }
-
-        assertEquals(a.parentFile.name, b.parentFile.name)
-        assertEquals(a.length(), b.length())
-    }
-
-    private val embeddedStdlibDigest: String by lazy {
-        sha256(EmbeddedEngine::class.java.getResourceAsStream("/ktm-engine/stdlib.jar")!!)
-    }
-
-    @Test
-    fun `the standard library is extracted next to the engine`(@TempDir cache: File) {
-        val engine = withCache(cache) { EmbeddedEngine.extract()!! }
-
-        val stdlib = EmbeddedEngine.stdlibNextTo(engine)
-
-        assertNotNull(stdlib, "a standard library jar must sit next to the engine")
-        assertEquals(embeddedStdlibDigest, sha256(stdlib!!.inputStream()))
-        ZipFile(stdlib).use { zip ->
-            assertNotNull(zip.getEntry("kotlin/Unit.class"))
-            assertTrue(zip.getEntry("nl/stokpop/typemapper/engine/EngineEntry.class") == null, "it must not contain the engine")
-        }
-    }
-
-    @Test
-    fun `a cached standard library with other content is neither used nor overwritten`(@TempDir cache: File) {
-        val engine = withCache(cache) { EmbeddedEngine.extract()!! }
-        val planted = EmbeddedEngine.stdlibNextTo(engine)!!
-        val foreign = "not the standard library".toByteArray()
-        planted.writeBytes(foreign)
-
-        val used = withCache(cache) { EmbeddedEngine.extract()!! }
-        try {
-            assertNotEquals(engine, used, "a cache with a foreign standard library must not be used")
-            assertEquals(embeddedStdlibDigest, sha256(EmbeddedEngine.stdlibNextTo(used)!!.inputStream()))
-            assertArrayEquals(foreign, planted.readBytes(), "a file in the cache must not be overwritten")
-        } finally {
-            discard(used, cache)
-        }
-    }
-
-    @Test
-    fun `a cached jar with other content is neither loaded nor overwritten`(@TempDir cache: File) {
-        val planted = withCache(cache) { EmbeddedEngine.extract()!! }
-        val foreign = "not the engine".toByteArray()
-        planted.writeBytes(foreign)
-
-        val used = withCache(cache) { EmbeddedEngine.extract()!! }
-        try {
-            assertTrue(hasEmbeddedContent(used), "the returned engine must have the embedded content")
-            assertNotEquals(planted, used, "the foreign file must not be used")
-            assertArrayEquals(foreign, planted.readBytes(), "a file in the cache must not be overwritten")
-        } finally {
-            discard(used, cache)
-        }
-    }
-
-    @Test
-    fun `a partially written cached jar is neither loaded nor overwritten`(@TempDir cache: File) {
-        val partial = withCache(cache) { EmbeddedEngine.extract()!! }
-        val half = partial.readBytes().copyOf((partial.length() / 2).toInt())
-        partial.writeBytes(half)
-
-        val used = withCache(cache) { EmbeddedEngine.extract()!! }
-        try {
-            assertTrue(hasEmbeddedContent(used), "the returned engine must have the embedded content")
-            assertNotEquals(partial, used, "the partial file must not be used")
-            assertArrayEquals(half, partial.readBytes(), "a file in the cache must not be overwritten")
-        } finally {
-            discard(used, cache)
-        }
-    }
-
-    @Test
-    fun `concurrent extractions all get a complete engine and leave one clean cache entry`(@TempDir cache: File) {
-        val results = withCache(cache) {
-            val pool = Executors.newFixedThreadPool(6)
-            try {
-                pool.invokeAll(List(6) { Callable { EmbeddedEngine.extract()!! } }).map { it.get() }
-            } finally {
-                pool.shutdown()
+            ZipFile(File(directory, "plugin-root.jar")).use { zip ->
+                assertNotNull(zip.getEntry("META-INF/extensions/compiler.xml"))
             }
         }
+    }
+
+    @Test
+    fun `each engine has its own private support directory that close deletes`() {
+        val first = IsolatedEngine()
+        val second = IsolatedEngine()
         try {
-            assertTrue(results.all { hasEmbeddedContent(it) }, "every caller must get a complete engine")
-            val cacheEntries = cache.listFiles { file -> file.isDirectory }!!
-            assertEquals(1, cacheEntries.size)
-            assertEquals(
-                listOf("engine.jar", "stdlib.jar"),
-                cacheEntries.single().list()!!.filter { it != "in-use.lock" }.sorted(),
-                "no temporary files may be left",
-            )
+            fqNames(first)
+            fqNames(second)
+            val firstDirectory = first.supportDirectory()!!
+            val secondDirectory = second.supportDirectory()!!
+            assertNotEquals(firstDirectory, secondDirectory, "engines must not share a directory")
+            if (posix) {
+                assertEquals(PosixFilePermissions.fromString("rwx------"), Files.getPosixFilePermissions(firstDirectory))
+            }
+
+            first.close()
+
+            if (posix) {
+                assertFalse(Files.exists(firstDirectory), "close must delete the directory of its own engine")
+            }
+            assertTrue(Files.isDirectory(secondDirectory), "and leave the directory of another engine")
         } finally {
-            results.forEach { discard(it, cache) }
+            first.close()
+            second.close()
         }
     }
 
     @Test
-    fun `a new cache is readable by its owner only`(@TempDir parent: File) {
-        assumeTrue(isPosix())
-        val cache = File(parent, "new-cache")
-
-        val used = withCache(cache) { EmbeddedEngine.extract()!! }
-
-        listOf(cache, used.parentFile, used).forEach { path ->
-            val permissions = Files.getPosixFilePermissions(path.toPath())
-            assertEquals(
-                emptySet<PosixFilePermission>(),
-                permissions.filter { it.name.startsWith("GROUP") || it.name.startsWith("OTHERS") }.toSet(),
-                "$path must not be accessible to group or others",
-            )
+    fun `nothing is written before the engine is first used`() {
+        IsolatedEngine().use { engine ->
+            assertNull(engine.supportDirectory(), "creating the engine must not touch the disk")
         }
     }
 
     @Test
-    fun `a cache directory that others can write to is not used`(@TempDir parent: File) {
-        assumeTrue(isPosix())
-        val shared = File(parent, "shared").also { it.mkdirs() }
-        Files.setPosixFilePermissions(shared.toPath(), PosixFilePermissions.fromString("rwxrwxrwx"))
+    fun `an explicit engine jar is loaded as it is and needs no support files`() {
+        val engineJar = File(System.getProperty("ktm.engine.jar"))
+        assumeTrue(engineJar.isFile, "the engine jar is built by the build")
 
-        val used = withCache(shared) { EmbeddedEngine.extract()!! }
-        try {
-            assertTrue(hasEmbeddedContent(used))
-            assertFalse(used.toPath().startsWith(shared.toPath()), "an unsafe cache must not be used")
-            assertEquals(emptyList<String>(), shared.list()!!.toList(), "nothing may be written to an unsafe cache")
-        } finally {
-            discard(used, shared)
+        IsolatedEngine(listOf(engineJar)).use { engine ->
+            assertEquals(listOf("com.example.Embedded"), fqNames(engine))
+            assertNull(engine.supportDirectory(), "an explicit engine jar needs no support files")
         }
     }
 
     @Test
-    fun `a cache directory that is a symbolic link is not used`(@TempDir parent: File) {
-        assumeTrue(isPosix())
-        val real = File(parent, "real").also { Files.createDirectory(it.toPath(), ownerOnly().let { p -> PosixFilePermissions.asFileAttribute(p) }) }
-        val link = File(parent, "link")
-        Files.createSymbolicLink(link.toPath(), real.toPath())
-
-        val used = withCache(link) { EmbeddedEngine.extract()!! }
-        try {
-            assertTrue(hasEmbeddedContent(used))
-            assertFalse(used.toPath().startsWith(real.toPath()) || used.toPath().startsWith(link.toPath()), "a linked cache must not be used")
-            assertEquals(emptyList<String>(), real.list()!!.toList(), "nothing may be written through the link")
-        } finally {
-            discard(used, parent)
-        }
-    }
-
-    @Test
-    fun `the default cache name is private to the user and safe as a file name`() {
-        assertEquals("kotlin-type-mapper-engine-pp", defaultCacheName("pp"))
-        assertEquals("kotlin-type-mapper-engine-a_b_c", defaultCacheName("a b/c"))
-        assertEquals("kotlin-type-mapper-engine-user", defaultCacheName(""))
-        assertEquals("kotlin-type-mapper-engine-user", defaultCacheName(null))
+    fun `the embedded engine can be found`() {
+        assertNotNull(EmbeddedEngine.engineUrl(), "the library embeds its engine")
     }
 }

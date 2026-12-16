@@ -16,23 +16,20 @@
 import nl.stokpop.typemapper.analyzer.KotlinTypeMapper
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.io.TempDir
 import java.io.File
 
 class CliEngineModeTest {
 
-    private val CACHE_PROPERTY = "typemapper.engine.cache"
+    private fun supportDirectories(): Set<String> =
+        File(System.getProperty("java.io.tmpdir")).list { _, name -> name.startsWith("ktm-engine-") }.orEmpty().toSet()
 
     @Test
-    fun `the command-line tool runs the engine in process and never extracts the embedded copy`(@TempDir cache: File) {
-        System.setProperty(CACHE_PROPERTY, cache.path)
-        try {
-            val ast = KotlinTypeMapper.fromSources(mapOf("Cli.kt" to "package com.example\n\nclass Cli"))
+    fun `the command-line tool runs the engine in process and writes no support files`() {
+        val before = supportDirectories()
 
-            assertEquals(listOf("com.example.Cli"), ast.files.single().declarations.map { it.fqName })
-            assertEquals(emptyList<String>(), cache.list()!!.toList(), "the engine must not be extracted when it is on the classpath")
-        } finally {
-            System.clearProperty(CACHE_PROPERTY)
-        }
+        val ast = KotlinTypeMapper.fromSources(mapOf("Cli.kt" to "package com.example\n\nclass Cli"))
+
+        assertEquals(listOf("com.example.Cli"), ast.files.single().declarations.map { it.fqName })
+        assertEquals(before, supportDirectories(), "the engine runs in the CLI's own classloader and needs no support files")
     }
 }

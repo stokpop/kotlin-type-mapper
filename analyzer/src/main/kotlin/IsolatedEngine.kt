@@ -19,7 +19,9 @@ import nl.stokpop.typemapper.model.TypedAst
 import nl.stokpop.typemapper.model.TypedAstJson
 import java.io.File
 import java.lang.reflect.InvocationTargetException
+import java.net.URL
 import java.net.URLClassLoader
+import java.nio.file.Path
 
 /**
  * Runs the analysis engine in a private classloader whose only parent is the JDK.
@@ -27,22 +29,29 @@ import java.net.URLClassLoader
  * A host that provides its own copy of the engine's libraries, such as an IDE with its own
  * `com.intellij.*`, would otherwise be delegated to first and break the engine. Here the engine
  * (and its copies of the model, the Kotlin standard library and the IntelliJ classes) is loaded
- * from [engineClasspath] only. Results cross the boundary as JSON and are parsed with the
+ * from its own entries only. Results cross the boundary as JSON and are parsed with the
  * caller's own model classes.
  *
- * The engine classloader is created on first use and reused; call [close] to release it. [close] also
- * deletes the private copy of the engine jar that this engine extracted, so an engine is not reusable after it.
+ * The engine is loaded from the entries embedded in this library, or from the jars of
+ * [ENGINE_CLASSPATH_PROPERTY], or from an explicit list of jars. The embedded engine needs two small files on
+ * disk (see [EmbeddedEngine]); they are written on first use and deleted by [close]. The engine classloader
+ * is created on first use and reused; an engine can be used again after [close].
  */
-class IsolatedEngine(private val engineClasspath: List<File> = defaultEngineClasspath()) : AutoCloseable {
+class IsolatedEngine private constructor(private val source: Source) : AutoCloseable {
+
+    private sealed interface Source {
+        class Jars(val classpath: List<File>) : Source
+        class Embedded(val url: URL) : Source
+    }
+
+    /** The default engine: the one named by [ENGINE_CLASSPATH_PROPERTY], else the embedded one. */
+    constructor() : this(defaultSource())
+
+    /** An engine loaded from the given jars and directories, which must contain the whole engine. */
+    constructor(engineClasspath: List<File>) : this(Source.Jars(engineClasspath))
 
     private var engineLoader: URLClassLoader? = null
-
-    /**
-     * The standard library jar extracted next to a single engine jar. It is what the analysed code sees, so that
-     * the bundled compiler classes of the shaded engine jar are not part of the analysed project's classpath.
-     */
-    private val stdlibRoot: String =
-        engineClasspath.singleOrNull()?.let { EmbeddedEngine.stdlibNextTo(it) }?.path ?: ""
+    private var support: EmbeddedEngine.Support? = null
 
     fun analyzeSources(sources: Map<String, String>, classpath: List<File> = emptyList()): TypedAst =
         TypedAstJson.fromString(analyzeSourcesToJson(sources, classpath))
@@ -77,23 +86,37 @@ class IsolatedEngine(private val engineClasspath: List<File> = defaultEngineClas
         if (existing != null) {
             return existing
         }
-        require(engineClasspath.isNotEmpty()) { "No engine found: embed it or set -D$ENGINE_CLASSPATH_PROPERTY" }
-        val created = URLClassLoader(
-            engineClasspath.map { it.toURI().toURL() }.toTypedArray(),
-            ClassLoader.getPlatformClassLoader(),
-        )
+        val urls = when (source) {
+            is Source.Jars -> {
+                require(source.classpath.isNotEmpty()) { "No engine found: embed it or set -D$ENGINE_CLASSPATH_PROPERTY" }
+                source.classpath.map { it.toURI().toURL() }
+            }
+            is Source.Embedded -> {
+                support = EmbeddedEngine.createSupport()
+                listOf(source.url)
+            }
+        }
+        val created = URLClassLoader(urls.toTypedArray(), ClassLoader.getPlatformClassLoader())
         engineLoader = created
         return created
     }
 
-    /** Closes the classloader and deletes the private copies of the engine jar that this engine owns. */
+    /** The URLs the engine classes are loaded from; the engine is created if it does not exist yet. */
+    internal fun engineUrls(): List<URL> = (engineClassLoader() as URLClassLoader).urLs.toList()
+
+    /** The directory with the files this engine wrote to disk, or null if it wrote none. */
+    @Synchronized
+    internal fun supportDirectory(): Path? = support?.directory
+
+    /** Closes the classloader and deletes the files this engine wrote to disk. The engine can be used again afterwards. */
     @Synchronized
     override fun close() {
         try {
             engineLoader?.close()
         } finally {
             engineLoader = null
-            EmbeddedEngine.release(engineClasspath)
+            support?.close()
+            support = null
         }
     }
 
@@ -102,7 +125,8 @@ class IsolatedEngine(private val engineClasspath: List<File> = defaultEngineClas
         val previous = Thread.currentThread().contextClassLoader
         Thread.currentThread().contextClassLoader = loader
         try {
-            return invokeEngineEntry(loader, method, parameterTypes, arguments.toList(), stdlibRoot)
+            val files = synchronized(this) { support }
+            return invokeEngineEntry(loader, method, parameterTypes, arguments.toList(), files?.stdlib?.toString() ?: "", files?.pluginRoot?.toString() ?: "")
         } finally {
             Thread.currentThread().contextClassLoader = previous
         }
@@ -111,15 +135,38 @@ class IsolatedEngine(private val engineClasspath: List<File> = defaultEngineClas
     companion object {
         /** Path-separated engine jars and directories, overriding the embedded engine. */
         const val ENGINE_CLASSPATH_PROPERTY = "typemapper.engine.classpath"
+
+        /**
+         * Where the engine's classes come from: an explicit property, else the embedded engine, else the URLs of
+         * the loader that loaded this library, else the JVM classpath when running on the application classloader,
+         * else the jars next to this library's own jar.
+         */
+        private fun defaultSource(): Source {
+            System.getProperty(ENGINE_CLASSPATH_PROPERTY)?.let { property ->
+                return Source.Jars(property.split(File.pathSeparator).filter { it.isNotEmpty() }.map { File(it) })
+            }
+            EmbeddedEngine.engineUrl()?.let { return Source.Embedded(it) }
+            val ownLoader = IsolatedEngine::class.java.classLoader
+            if (ownLoader is URLClassLoader && ownLoader.urLs.isNotEmpty()) {
+                return Source.Jars(ownLoader.urLs.map { File(it.toURI()) })
+            }
+            if (ownLoader === ClassLoader.getSystemClassLoader()) {
+                return Source.Jars(System.getProperty("java.class.path").split(File.pathSeparator).filter { it.isNotEmpty() }.map { File(it) })
+            }
+            val ownLocation = IsolatedEngine::class.java.protectionDomain?.codeSource?.location?.let { File(it.toURI()) }
+            val siblings = ownLocation?.parentFile?.listFiles { file -> file.extension == "jar" }?.sortedBy { it.name }
+            return Source.Jars(siblings ?: emptyList())
+        }
     }
 }
 
 internal const val ENGINE_ENTRY_CLASS = "nl.stokpop.typemapper.engine.EngineEntry"
 
 /**
- * Calls a static method of the engine entry that is loaded by [loader]; [stdlib] is the Kotlin standard library jar that
- * the analysed code sees, or an empty string for the one the engine runs from. JDK exceptions of the
- * analysis (for example an invalid argument) are rethrown as they are; any other failure is wrapped.
+ * Calls a static method of the engine entry that is loaded by [loader]. [stdlib] is the Kotlin standard library jar that
+ * the analysed code sees and [pluginRoot] the jar with the compiler's descriptors; an empty string means the jar the
+ * engine runs from. JDK exceptions of the analysis (for example an invalid argument) are rethrown as they are; any
+ * other failure is wrapped.
  */
 internal fun invokeEngineEntry(
     loader: ClassLoader,
@@ -127,11 +174,12 @@ internal fun invokeEngineEntry(
     parameterTypes: List<Class<*>>,
     arguments: List<Any>,
     stdlib: String,
+    pluginRoot: String,
 ): String {
     val entry = loader.loadClass(ENGINE_ENTRY_CLASS)
-    val target = entry.getMethod(method, String::class.java, *parameterTypes.toTypedArray())
+    val target = entry.getMethod(method, String::class.java, String::class.java, *parameterTypes.toTypedArray())
     try {
-        return target.invoke(null, stdlib, *arguments.toTypedArray()) as String
+        return target.invoke(null, stdlib, pluginRoot, *arguments.toTypedArray()) as String
     } catch (e: InvocationTargetException) {
         val cause = e.targetException
         if (cause.javaClass.classLoader == null) {
@@ -139,26 +187,4 @@ internal fun invokeEngineEntry(
         }
         throw IllegalStateException("Analysis failed: $cause", cause)
     }
-}
-
-/**
- * Where the engine's classes come from: an explicit property, else the embedded engine, else the
- * URLs of the loader that loaded this library, else the JVM classpath when running on the
- * application classloader, else the jars next to this library's own jar.
- */
-internal fun defaultEngineClasspath(): List<File> {
-    System.getProperty(IsolatedEngine.ENGINE_CLASSPATH_PROPERTY)?.let { property ->
-        return property.split(File.pathSeparator).filter { it.isNotEmpty() }.map { File(it) }
-    }
-    EmbeddedEngine.extract()?.let { return listOf(it) }
-    val ownLoader = IsolatedEngine::class.java.classLoader
-    if (ownLoader is URLClassLoader && ownLoader.urLs.isNotEmpty()) {
-        return ownLoader.urLs.map { File(it.toURI()) }
-    }
-    if (ownLoader === ClassLoader.getSystemClassLoader()) {
-        return System.getProperty("java.class.path").split(File.pathSeparator).filter { it.isNotEmpty() }.map { File(it) }
-    }
-    val ownLocation = IsolatedEngine::class.java.protectionDomain?.codeSource?.location?.let { File(it.toURI()) }
-    val siblings = ownLocation?.parentFile?.listFiles { file -> file.extension == "jar" }?.sortedBy { it.name }
-    return siblings ?: emptyList()
 }

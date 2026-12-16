@@ -13,13 +13,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import nl.stokpop.typemapper.analyzer.EmbeddedEngine
+import nl.stokpop.typemapper.analyzer.analyzeKotlinSources
 
-/** Entry point of the child JVM started by EngineExtractionProcessTest. */
-object ExtractMain {
+/** Entry point of the child JVM started by EngineTempDirectoryProcessTest. */
+object AnalyzeMain {
     @JvmStatic
     fun main(args: Array<String>) {
-        println("ENGINE=" + EmbeddedEngine.extract())
+        val ast = analyzeKotlinSources(mapOf("Child.kt" to "package com.example\n\nclass Child"))
+        println("DECLARED=" + ast.files.single().declarations.joinToString(",") { it.fqName })
         System.exit(0)
     }
 }

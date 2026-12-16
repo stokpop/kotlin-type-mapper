@@ -34,7 +34,7 @@ tasks.shadowJar {
     archiveClassifier.set("all")
     mergeServiceFiles()
     // The engine's classes are bundled directly; the copy embedded in :analyzer would ship it twice.
-    exclude("ktm-engine/**")
+    exclude("ktm-engine/**", "ktm-support/**")
     dependsOn("generateLicenseReport")
     from(layout.buildDirectory.dir("reports/dependency-license")) { into("META-INF/licenses") }
     from(rootProject.file("LICENSE")) { into("META-INF") }

@@ -1,0 +1,92 @@
+/**
+ * Copyright (C) 2026 Peter Paul Bakker, Stokpop Software Solutions
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import nl.stokpop.typemapper.analyzer.IsolatedEngine
+import nl.stokpop.typemapper.analyzer.KotlinTypeMapper
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import java.io.File
+import java.util.zip.ZipFile
+
+/**
+ * Runs against the packaged analyzer jar, as a consumer would, not against the build output directories: the engine
+ * must load in place from the entries of that jar.
+ */
+class PackagedJarTest {
+
+    private val sources = mapOf("Packaged.kt" to "package com.example\n\nclass Packaged")
+
+    @AfterEach
+    fun reset() {
+        KotlinTypeMapper.shutdown()
+    }
+
+    // Internal members are not visible to this suite and are mangled in the bytecode.
+    private fun IsolatedEngine.internal(name: String): Any? =
+        IsolatedEngine::class.java.declaredMethods.single { it.name == name || it.name.startsWith("$name$") }.invoke(this)
+
+    private fun analyzerJar(): File =
+        System.getProperty("java.class.path").split(File.pathSeparator).map { File(it) }.single { it.name.startsWith("analyzer-") && it.extension == "jar" }
+
+    @Test
+    fun `the facade analyses with the engine embedded in the jar`() {
+        val ast = KotlinTypeMapper.fromSources(sources)
+
+        assertEquals(listOf("com.example.Packaged"), ast.files.single().declarations.map { it.fqName })
+    }
+
+    @Test
+    fun `the engine is loaded in place from the entries of the jar`() {
+        IsolatedEngine().use { engine ->
+            engine.analyzeSources(sources)
+
+            @Suppress("UNCHECKED_CAST")
+            val url = (engine.internal("engineUrls") as List<java.net.URL>).single()
+            assertEquals("jar", url.protocol)
+            assertTrue(url.toString().endsWith(".jar!/ktm-engine/"), "unexpected engine location: $url")
+            assertEquals(listOf("plugin-root.jar", "stdlib.jar"), (engine.internal("supportDirectory") as java.nio.file.Path).toFile().list()!!.sorted())
+        }
+    }
+
+    @Test
+    fun `the engine classes are not visible on the consumer classpath`() {
+        listOf(
+            "org.jetbrains.kotlin.psi.KtFile",
+            "org.jetbrains.kotlin.cli.jvm.compiler.KotlinCoreEnvironment",
+            "kotlinx.coroutines.CoroutineDispatcher",
+            "nl.stokpop.typemapper.engine.EngineEntry",
+        ).forEach { name ->
+            assertThrows(ClassNotFoundException::class.java, { Class.forName(name) }, "$name must not be on the classpath")
+        }
+    }
+
+    @Test
+    fun `the jar holds the engine entries under a prefix only`() {
+        ZipFile(analyzerJar()).use { zip ->
+            val names = zip.entries().asSequence().map { it.name }.filter { !it.endsWith("/") }.toList()
+
+            assertTrue(names.contains("ktm-engine/engine.marker"))
+            assertTrue(names.contains("ktm-engine/nl/stokpop/typemapper/engine/EngineEntry.class"))
+            assertTrue(names.contains("ktm-support/stdlib.jar"))
+            assertTrue(names.contains("ktm-support/plugin-root.jar"))
+            val atRoot = names.filter { it.endsWith(".class") && !it.startsWith("ktm-engine/") && !it.startsWith("nl/stokpop/typemapper/analyzer/") }
+            assertEquals(emptyList<String>(), atRoot, "no engine class may be at a normal package path")
+            assertTrue(names.none { it.startsWith("ktm-engine/META-INF/maven/") }, "the bundled library metadata must not be in the jar")
+        }
+    }
+}
