@@ -28,4 +28,8 @@ tasks.shadowJar {
     archiveClassifier.set("all")
     mergeServiceFiles()
     exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA")
+    // The K1 analysis never loads these parts of the compiler (list and reason in the root build file).
+    // Keep EngineJarContentTest in step with it.
+    @Suppress("UNCHECKED_CAST")
+    exclude(rootProject.extra["k1UnusedCompilerParts"] as List<String>)
 }

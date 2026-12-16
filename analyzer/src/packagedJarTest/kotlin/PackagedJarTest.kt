@@ -87,6 +87,8 @@ class PackagedJarTest {
             val atRoot = names.filter { it.endsWith(".class") && !it.startsWith("ktm-engine/") && !it.startsWith("nl/stokpop/typemapper/analyzer/") }
             assertEquals(emptyList<String>(), atRoot, "no engine class may be at a normal package path")
             assertTrue(names.none { it.startsWith("ktm-engine/META-INF/maven/") }, "the bundled library metadata must not be in the jar")
+            val pruned = listOf("fir", "backend", "ir", "psi2ir", "js", "wasm", "konan").map { "ktm-engine/org/jetbrains/kotlin/$it/" }
+            assertEquals(emptyList<String>(), pruned.filter { prefix -> names.any { it.startsWith(prefix) } }, "the compiler parts that K1 never uses must be left out")
         }
     }
 

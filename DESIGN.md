@@ -93,7 +93,7 @@ for the same input: the tests and a reference corpus act as the conformance suit
 ### Embedded engine
 
 The engine lives in its own module, `:engine` (package `nl.stokpop.typemapper.engine`), which is built
-as one shaded jar (engine, model, Kotlin standard library, compiler and its libraries, about 67 MB).
+as one shaded jar (engine, model, Kotlin standard library, compiler and its libraries, about 42 MB after leaving out the parts K1 never uses).
 The published `:analyzer` artifact does not depend on any of it. It stores the entries of the shaded jar under the
 prefix `ktm-engine/` and depends only on the model, the Kotlin standard library and
 kotlinx.serialization. The helpers that expose compiler types (`extractDeclarations`,
@@ -178,9 +178,16 @@ Limits and not verified:
 - No test in a real IDE yet.
 - The JSON hop and the second copy of the engine in memory cost time and heap; not measured on large
   projects.
-- The analyzer jar is about 69 MB (the engine's entries stored under a prefix, plus the standard library for the analysed
-  code): this packaging does not make the engine smaller. Leaving out the compiler parts that K1 never uses is a separate
-  change.
+- The analyzer jar is about 44 MB (the engine's entries stored under a prefix, plus the standard library for the
+  analysed code). The engine leaves out the compiler's code generation, K2 frontend and JS, Wasm and Native backends
+  (`fir`, `backend`, `ir`, `psi2ir`, `js`, `wasm`, `konan`), which saves about 25 MB. The list is explicit on purpose:
+  pruning by the classes one run loaded broke other inputs. Measured while the engine jar itself was the analysed code's
+  standard library: dropping even `kotlin/TypeAliasesKt` made `IllegalArgumentException(...)` resolve to `java.lang`
+  instead of `kotlin`. The embedded engine now analyses against the plain `stdlib.jar`, but the in-process mode (the CLI,
+  tests) still uses the jar the engine runs from: a CLI jar built without `kotlin/TypeAliasesKt` resolves the same
+  fixture to `java.lang` (measured), so nothing outside the listed packages is pruned. `PackagedCliTest` runs the built
+  CLI jar on that fixture, with an explicit empty classpath, and checks that the pruned packages are absent. `EngineJarContentTest`
+  pins the list. A K2 engine needs `fir` again.
 - After an analysis the engine may leave non-daemon threads of the compiler's application layer alive;
   callers that rely on the JVM ending on its own must call `System.exit`. Not measured for the K1 engine.
 
