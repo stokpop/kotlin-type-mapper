@@ -13,8 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import nl.stokpop.typemapper.analyzer.buildTypeHierarchy
-import nl.stokpop.typemapper.analyzer.loadClass
+import nl.stokpop.typemapper.engine.buildTypeHierarchy
+import nl.stokpop.typemapper.engine.loadClass
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull

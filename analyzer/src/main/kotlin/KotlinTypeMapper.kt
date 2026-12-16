@@ -130,5 +130,23 @@ class KotlinTypeMapper(
                 sourceFiles.map { it.toFile() },
                 classpathJars.map { it.toFile() },
             )
+
+        /**
+         * Releases the analysis engine: closes its private classloader and deletes the private copy of the
+         * engine jar that engine owns. An [IsolatedEngine] you created yourself is not affected. Calling it is optional, because a JVM shutdown hook does the same on
+         * exit, but a host that unloads this library, such as an IDE plugin, should call it so that the
+         * compiler's classes and memory are freed. It waits for running analyses, is safe to call more than
+         * once, and a later analysis simply creates a new engine. Do not call it from inside an analysis.
+         */
+        @JvmStatic
+        fun shutdown() = EngineAccess.shutdown()
+
+        /**
+         * System property that forces the analysis to run in an [IsolatedEngine] (a private
+         * classloader) even when the engine classes are visible to the caller. Without it the
+         * engine runs in-process when it is on the classpath and isolated otherwise, which is the
+         * normal case for the library.
+         */
+        const val ISOLATED_PROPERTY = "typemapper.isolated"
     }
 }

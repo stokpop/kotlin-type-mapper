@@ -12,8 +12,13 @@ plugins {
 dependencies {
     implementation(kotlin("stdlib"))
     implementation(project(":analyzer"))
+    // The command-line tool runs the engine in-process, so the engine is a normal dependency here.
+    implementation(project(":engine"))
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
     implementation("com.github.ajalt.clikt:clikt:5.1.0")
+
+    testImplementation("org.junit.jupiter:junit-jupiter:5.14.4")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 tasks.test {
@@ -28,6 +33,8 @@ tasks.shadowJar {
     archiveBaseName.set("kotlin-type-mapper-cli")
     archiveClassifier.set("all")
     mergeServiceFiles()
+    // The engine's classes are bundled directly; the copy embedded in :analyzer would ship it twice.
+    exclude("ktm-engine/**")
     dependsOn("generateLicenseReport")
     from(layout.buildDirectory.dir("reports/dependency-license")) { into("META-INF/licenses") }
     from(rootProject.file("LICENSE")) { into("META-INF") }

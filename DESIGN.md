@@ -75,34 +75,110 @@ used as a map key:
 Without stripping `?`, `typeHierarchy["kotlin.collections.List?"]` would be `null` and BFS
 would find no supertypes for nullable types.
 
-## 4. K1 vs K2 analysis API
+## 4. Analysis engine
 
-### Why K1 is used
+### K1 analysis API
 
-The analyzer uses the **K1 analysis API** (`KotlinCoreEnvironment`, `TopDownAnalyzerFacadeForJVM`,
-`CliBindingTrace`) — the programmatic compiler internals from the pre-2.x Kotlin compiler.
+The engine uses the **K1 analysis API** (`KotlinCoreEnvironment`, `TopDownAnalyzerFacadeForJVM`,
+`CliBindingTrace`), the programmatic compiler internals from `kotlin-compiler-embeddable`. The project
+itself compiles with Kotlin 2.x (K2 compiler), but the analysis pipeline invoked at runtime is K1.
 
-The project itself compiles with Kotlin 2.x (K2 compiler), but the *analysis pipeline* invoked
-at runtime is still K1.
+The K1 API is marked `@K1Deprecation` in `kotlin-compiler-embeddable` 2.x. Kotlin 2.4.20 already turns
+its use into an opt-in error, so the Kotlin version is pinned to 2.4.10. The K2 Analysis API
+(`KaSession` / `analyze {}`) is a different programming model; it can replace this engine because the
+public API does not expose it (see below). The model (`TypedAst`, `TypeHierarchy`, `SignatureMatcher`,
+the queries) is independent of the engine, and a replacement engine must produce the same `TypedAst`
+for the same input: the tests and a reference corpus act as the conformance suite.
 
-### Why not K2
+### Embedded engine
 
-The K2 Analysis API (`KaSession` / `analyze {}`) is a significantly different programming model:
-it is session-scoped, requires an IDE platform project context, and has a substantially
-different API surface. Migrating to K2 is a non-trivial task that can be done independently
-of the rest of the project.
+The engine lives in its own module, `:engine` (package `nl.stokpop.typemapper.engine`), which is built
+as one shaded jar (engine, model, Kotlin standard library, compiler and its libraries, about 67 MB).
+The published `:analyzer` artifact does not depend on any of it. It embeds the shaded jar as the resource
+`ktm-engine/engine.jar` and depends only on the model, the Kotlin standard library and
+kotlinx.serialization. The helpers that expose compiler types (`extractDeclarations`,
+`extractCallSites`, `extractUnresolvedReferences`, `toTypeAst`, `toFqString`) belong to the engine and are
+not public API of the analyzer.
 
-The K1 API is marked `@K1Deprecation` (deprecated, not removed) in `kotlin-compiler-embeddable`
-2.x and continues to work correctly. It is intentionally retained until a dedicated K2
-migration is done.
+Reason: a consumer that has the compiler, scripting and coroutines jars on one flat classpath next to a
+host platform gets the host's classes shadowed (PMD-Intellij issue 346: `limitedParallelism`,
+`KotlinFileType`, `isNonScript`). The compiler relocates `com.intellij`, but not `org.jetbrains.kotlin.idea`,
+the scripting classes or coroutines. A nested jar is only bytes to the host's classloader, so nothing of
+the engine is visible to the consumer.
 
-### Migration path
+Execution (`EngineAccess`):
 
-When migrating to K2:
-- Replace `KotlinCoreEnvironment` + `TopDownAnalyzerFacadeForJVM` with `KtAnalysisSession` / `analyze {}`.
-- Replace `BindingContext` lookups with `KaSession` symbol APIs.
-- The rest of the model (`TypedAst`, `TypeHierarchy`, `SignatureMatcher`) is independent and
-  should not need changes.
+1. If `typemapper.isolated=true`, or the engine entry class is not visible to the analyzer's own
+   classloader, the analysis is isolated (`IsolatedEngine`).
+2. Otherwise it runs in-process (the command-line tool, engine tests).
+
+Isolated execution:
+
+- `EmbeddedEngine` computes the SHA-256 of the embedded resource and uses
+  `<cache>/<first 16 hex>/engine.jar`, next to the plain Kotlin standard library as `stdlib.jar` (a second embedded
+  resource, verified by its own SHA-256). The cache is `<java.io.tmpdir>/kotlin-type-mapper-engine-<user>` or
+  `-Dtypemapper.engine.cache`. Extraction removes cached engines of other versions older than 7 days (only directories named like an engine hash that pass the safety checks) and orphaned private directories older than a day, but never a directory that is in use: every engine holds a shared lock on `in-use.lock` in its directory while it exists, and a sweep must take that lock exclusively first. The operating system releases the lock when a process dies. Not covered: a lock that cannot be taken falls back to a private copy, and the window between a sweep's check and its delete is tiny but not closed. A different engine location can be given with
+  `-Dtypemapper.engine.classpath`.
+- The extracted jar is executed with the caller's privileges, so a shared, predictable cache must not be
+  trusted (review of PR 40). Where the file system has POSIX permissions both cache directories must be
+  owned by the current user (compared with the owner of a file the process just created, not by name),
+  must not be writable by group or others and must not be symbolic links; new directories are created
+  `rwx------`. Elsewhere (Windows) ownership of a shared directory cannot be checked, so there is no shared cache by default: each process extracts a private copy. A cached jar is used only
+  when its full SHA-256 equals the embedded one, which also rejects a partial or foreign file. A jar is
+  written to a temporary file in its own directory and renamed into place (`ATOMIC_MOVE`; a plain rename
+  in the same directory if that is unsupported), so a partial jar never has the final name, and an
+  existing jar is never overwritten. If the cache is unsafe or its jar is invalid, the engine is extracted
+  to a fresh private temp directory (`ktm-engine-private-<random>`). The owner probe is created inside the directory
+  being checked, so a configured cache works even when the temp directory is read-only. If nothing is
+  writable the analysis fails with an `IllegalStateException` that names `typemapper.engine.cache` and
+  `typemapper.engine.classpath` (the latter needs no extraction at all).
+- Engine lifecycle: one isolated engine per process, created by the first analysis and shared by all callers.
+  Analyses run concurrently under a read lock. `KotlinTypeMapper.shutdown()` takes the write lock, so it waits
+  for running analyses, closes the engine classloader (this releases the jar and the compiler's memory) and
+  then deletes the private copy that engine owns (an `IsolatedEngine` you created yourself releases only its own copy, in `close()`, and is not reusable afterwards); a later analysis creates a new engine. Closing the classloader does not close every handle on the engine jar (an open file descriptor remains, measured on Linux; the holder is not identified), which blocks deleting it on Windows. Deletion is attempted once, without forcing a garbage collection; a jar that is still locked is left for the orphan sweep after a day. A shared cache jar is
+  never deleted by a running process. A JVM shutdown hook does the same on exit; `shutdown()` removes the
+  hook again so that it does not keep a host's classloader alive, which is why an IDE plugin should call
+  `shutdown()` when it unloads. A failed extraction or load is not remembered; the next call retries.
+  `shutdown()` must not be called from inside an analysis (the lock is not upgradable). Not done: closing
+  an idle engine after a timeout, and loading the jar from verified bytes instead of a file.
+- Not covered by tests: the owner check (it needs a second user), and file systems without atomic rename.
+  The digest check is what keeps a partial or replaced file from being loaded there. A hostile process
+  running as the same user, or as root, is out of scope.
+- The analysed code sees `stdlib.jar` as its standard library, not the engine jar (review of PR 40). Without it the
+  shaded engine jar would be the analysis classpath, and a project could resolve the bundled compiler, coroutines and
+  serialization classes, ahead of its own versions. The engine takes the root as an explicit `stdlib` argument of
+  `EngineEntry`; an empty string keeps the old rule (the jar the engine runs from: in-process, tests, the CLI). An
+  `IsolatedEngine` over a single engine jar uses a `stdlib.jar` next to it if there is one; a custom
+  `typemapper.engine.classpath` without one keeps the engine jar as the root. Measured on five source trees: the output
+  differs from the old behaviour only where the project referenced classes bundled in the engine that are not on its own
+  classpath (they are now unresolved, as in 0.8.0).
+- `IsolatedEngine` loads the jar with a `URLClassLoader` whose only parent is
+  `ClassLoader.getPlatformClassLoader()`, so a host's classes are never delegated to.
+- Both modes call `EngineEntry` reflectively; its signatures use JDK types only. The result crosses the
+  boundary as a JSON string (`TypedAstJson`) and is parsed with the caller's model classes. JDK
+  exceptions of the analysis are rethrown as they are, other failures are wrapped.
+
+How it is tested:
+
+- The normal `:analyzer` tests run like a consumer, without the engine on the classpath, and assert that
+  no compiler, scripting, coroutines or `com.intellij` class is visible (`ConsumerClasspathTest`).
+- A second suite (`engineOnClasspathTest`) has the engine on the classpath: it compares in-process and
+  isolated JSON byte for byte, and simulates a host that provides its own
+  `org.jetbrains.kotlin.idea.KotlinFileType` (a stub compiled in the test, resolved parent-first). The
+  in-process engine fails there with the `ClassCastException` of issue 346; the isolated one produces
+  identical output.
+- The command-line tool's output equals the output of the previous single-module build, byte for byte, on
+  three real code bases (ktm itself without the files added by the split, resilience4j, memory-check),
+  in-process and isolated.
+
+Limits and not verified:
+
+- No test in a real IDE yet.
+- The JSON hop and the second copy of the engine in memory cost time and heap; not measured on large
+  projects.
+- The analyzer jar is about 61 MB: this packaging does not make the engine smaller.
+- After an analysis the engine may leave non-daemon threads of the compiler's application layer alive;
+  callers that rely on the JVM ending on its own must call `System.exit`. Not measured for the K1 engine.
 
 ## 5. TypeAst: structured type representation
 

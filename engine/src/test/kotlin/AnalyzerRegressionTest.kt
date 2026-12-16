@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import nl.stokpop.typemapper.analyzer.analyzeKotlinProject
+import nl.stokpop.typemapper.engine.analyzeKotlinProject
 import nl.stokpop.typemapper.model.implementorsOf
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue

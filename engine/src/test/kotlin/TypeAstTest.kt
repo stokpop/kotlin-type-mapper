@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import nl.stokpop.typemapper.analyzer.analyzeKotlinSources
+import nl.stokpop.typemapper.engine.analyzeKotlinSources
 import nl.stokpop.typemapper.model.TypeAst
 import nl.stokpop.typemapper.model.TypeArgumentAst
 import nl.stokpop.typemapper.model.TypeVariance
