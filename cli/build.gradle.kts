@@ -1,3 +1,4 @@
+import com.github.jengelman.gradle.plugins.shadow.transformers.ApacheNoticeResourceTransformer
 import java.net.URI
 import org.gradle.api.file.RelativePath
 
@@ -34,8 +35,18 @@ tasks.test {
     doFirst { systemProperty("ktm.cli.jar", cliJar.get().asFile.path) }
 }
 
+// One check over all distributed jars; it builds them, so it is attached to this module only.
+tasks.check {
+    dependsOn(":verifyLicenseFiles")
+}
+
 application {
     mainClass.set("nl.stokpop.typemapper.cli.TypeMapperKt")
+}
+
+// The report plugin does not remove files of earlier runs; stale per-jar licence folders would end up in the jar.
+tasks.named("generateLicenseReport") {
+    doFirst { delete(layout.buildDirectory.dir("reports/dependency-license")) }
 }
 
 tasks.shadowJar {
@@ -44,12 +55,24 @@ tasks.shadowJar {
     mergeServiceFiles()
     // The engine's classes are bundled directly; the copy embedded in :analyzer would ship it twice.
     exclude("ktm-engine/**", "ktm-support/**")
+    // The engine is bundled directly, so its SBOM is the one in the analyzer jar's copy of the same document.
+    exclude("META-INF/sbom/engine.cdx.json")
     // Same compiler parts as the engine jar leaves out (list in the root build file).
     @Suppress("UNCHECKED_CAST")
     exclude(rootProject.extra["k1UnusedCompilerParts"] as List<String>)
+    // Keep only the project's own LICENSE: a dependency's LICENSE (for example JNA's) must not replace it.
+    // Dependency NOTICE files are merged into one NOTICE; their licences are in the report below.
+    val projectLicense = rootProject.file("LICENSE").absoluteFile
+    exclude { it.path == "META-INF/LICENSE" && it.file.absoluteFile != projectLicense }
+    transform(ApacheNoticeResourceTransformer::class.java) {
+        addHeader.set(false)
+        organizationName.set("Stokpop Software Solutions")
+        organizationURL.set("https://github.com/stokpop/kotlin-type-mapper")
+    }
     dependsOn("generateLicenseReport")
+    dependsOn(":generateThirdPartyNotices")
+    from(rootProject.layout.buildDirectory.file("third-party/THIRD-PARTY-NOTICES.txt")) { into("META-INF") }
     from(layout.buildDirectory.dir("reports/dependency-license")) { into("META-INF/licenses") }
-    from(rootProject.file("LICENSE")) { into("META-INF") }
 }
 
 tasks.jar {
