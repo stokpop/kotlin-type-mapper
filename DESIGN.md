@@ -60,6 +60,14 @@ Kotlin maps several Java standard-library types to its own aliases (e.g. `java.u
 - `isTypeEquivalent` (in `pmd-kotlin`): checks whether two FQNs refer to the same type,
   accepting both Java and Kotlin names for the expected type.
 
+The eight Java primitives are in the map too (`int` <-> `kotlin.Int`, `long`, `short`, `byte`, `char`,
+`boolean`, `float`, `double`), so a signature written like in Java, `java.lang.Integer#toString(int)`, matches a call
+that the AST records as `toString(kotlin.Int)`; `kotlin.Int` keeps working. The boxed types are deliberately not
+mapped: a Java `Integer` parameter is recorded as `kotlin.Int` as well, so `java.lang.Integer` would be equivalent
+to `int`, which is wider than in Java, and `Int?` is already treated like `Int` because the nullable marker is
+stripped. To match a boxed type, write `kotlin.Int`. Not mapped: `void` (`kotlin.Unit`) and primitive arrays
+(`int[]` and `kotlin.IntArray`).
+
 ### `rawTypeName` helper
 
 Strips trailing `?` (nullable marker) and generic parameters before `<`, giving the raw FQN
