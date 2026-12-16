@@ -112,6 +112,29 @@ class PackagedJarTest {
         }
     }
 
+    // The engines read the jar through the JDK's shared, cached JarFile; closing it would cut a stream another engine holds.
+    @Test
+    fun `a stream that another engine holds open survives the close of an engine`() {
+        val survivor = IsolatedEngine()
+        val closed = IsolatedEngine()
+        try {
+            val survivorLoader = survivor.internal("engineClassLoader") as ClassLoader
+            val closedLoader = closed.internal("engineClassLoader") as ClassLoader
+            closedLoader.getResourceAsStream("META-INF/extensions/compiler.xml")!!.use { it.readBytes() }
+            val held = survivorLoader.getResourceAsStream("META-INF/extensions/compiler.xml")!!
+            val expected = survivorLoader.getResourceAsStream("META-INF/extensions/compiler.xml")!!.use { it.readBytes() }
+            assertTrue(held.read() >= 0)
+
+            closed.close()
+
+            val rest = held.use { it.readBytes() }
+            assertEquals(expected.size - 1, rest.size, "the open stream must still deliver the rest of the resource")
+        } finally {
+            survivor.close()
+            closed.close()
+        }
+    }
+
     @Test
     fun `an engine can be created again after the engine before it was closed`() {
         repeat(3) {

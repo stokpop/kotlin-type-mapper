@@ -108,11 +108,16 @@ class IsolatedEngine private constructor(private val source: Source) : AutoClose
     @Synchronized
     internal fun supportDirectory(): Path? = support?.directory
 
-    /** Closes the classloader and deletes the files this engine wrote to disk. The engine can be used again afterwards. */
+    /** Releases the classloader and deletes the files this engine wrote to disk. The engine can be used again afterwards. */
     @Synchronized
     override fun close() {
         try {
-            engineLoader?.close()
+            // The loader of an embedded engine reads through the JDK's shared, cached JarFile of the analyzer jar. Closing
+            // the loader closes that JarFile for every other loader on the same jar and cuts the streams they hold, so it
+            // is only dropped and collected with its classes. A loader over explicit jars has a JarFile of its own.
+            if (source is Source.Jars) {
+                engineLoader?.close()
+            }
         } finally {
             engineLoader = null
             support?.close()
