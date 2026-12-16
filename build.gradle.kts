@@ -272,6 +272,32 @@ tasks.register("verifyLicenseFiles") {
                 }
             }
         }
+        // The shaded jars merge dependency NOTICE files with ApacheNoticeResourceTransformer, but Shadow drops duplicate
+        // entries before a transformer sees them, so a second NOTICE would be lost silently. No dependency ships one today;
+        // when one does, this fails and the merge has to be solved on purpose, for example by adding that dependency's
+        // notice text to licenses/third-party/ and the inventory.
+        listOf(":engine", ":cli").forEach { path ->
+            project(path).configurations.getByName("runtimeClasspath").files
+                .filter { it.name.endsWith(".jar") && !it.path.startsWith(rootProject.projectDir.path) }
+                .forEach { dependency ->
+                    ZipFile(dependency).use { zip ->
+                        val notices = zip.entries().asSequence().map { it.name }.filter { Regex("(?i)^(META-INF/)?NOTICE(\\.(txt|md))?$").matches(it) }.toList()
+                        if (notices.isNotEmpty()) {
+                            problems.add("$path: ${dependency.name} ships $notices, which the shaded jar does not merge; carry its notice text in licenses/third-party/")
+                        }
+                    }
+                }
+        }
+        // A licence text must be the licence, not a pointer to it: the notices promise the text of every licence that is not
+        // the project's own Apache 2.0.
+        inventory.filter { it["license"] != "Apache-2.0" }.forEach { c ->
+            val file = (c["licenseText"] as String?)?.let { File(thirdPartyTexts, it) }
+            if (file == null) {
+                problems.add("licenses/third-party.json: ${c["name"]} is licensed under ${c["license"]} and has no licenseText")
+            } else if (file.length() < 800) {
+                problems.add("licenses/third-party/${file.name} is only ${file.length()} bytes, which is too short for the licence text of ${c["name"]}; it is probably a pointer")
+            }
+        }
         val referencedTexts = inventory.flatMap { listOfNotNull(it["licenseText"] as String?, it["noticeText"] as String?) }.toSet()
         thirdPartyTexts.list().orEmpty().filter { it !in referencedTexts }.sorted().forEach {
             problems.add("licenses/third-party/$it is not used by any component of licenses/third-party.json; remove it")
