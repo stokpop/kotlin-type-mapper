@@ -23,24 +23,29 @@ import java.io.File
  *
  * Only JDK types appear in the signatures, so nothing from the engine's classes has to be shared
  * with the caller: the result crosses the loader boundary as a JSON string.
+ *
+ * [stdlib] is the path of the Kotlin standard library jar that the analysed code sees, or an empty
+ * string for the library this engine runs from.
  */
 object EngineEntry {
 
     @JvmStatic
-    fun analyzeFileList(files: List<String>, classpath: List<String>): String =
-        TypedAstJson.toJsonString(analyzeKotlinFileList(files.map { File(it) }, classpath.map { File(it) }))
+    fun analyzeFileList(stdlib: String, files: List<String>, classpath: List<String>): String =
+        TypedAstJson.toJsonString(analyzeKotlinFileList(files.map { File(it) }, classpath.map { File(it) }, stdlibRoot(stdlib)))
 
     @JvmStatic
-    fun analyzeProjectDirectory(sourceRoot: String, classpath: List<String>): String =
-        TypedAstJson.toJsonString(analyzeKotlinProject(File(sourceRoot), classpath.map { File(it) }))
+    fun analyzeProjectDirectory(stdlib: String, sourceRoot: String, classpath: List<String>): String =
+        TypedAstJson.toJsonString(analyzeKotlinProject(File(sourceRoot), classpath.map { File(it) }, stdlibRoot(stdlib)))
 
     @JvmStatic
-    fun analyzeProjectFiles(files: List<String>, sourceRoot: String, classpath: List<String>): String =
+    fun analyzeProjectFiles(stdlib: String, files: List<String>, sourceRoot: String, classpath: List<String>): String =
         TypedAstJson.toJsonString(
-            analyzeKotlinProject(files.map { File(it) }, File(sourceRoot), classpath.map { File(it) })
+            analyzeKotlinProject(files.map { File(it) }, File(sourceRoot), classpath.map { File(it) }, stdlibRoot(stdlib))
         )
 
     @JvmStatic
-    fun analyzeSources(sources: Map<String, String>, classpath: List<String>): String =
-        TypedAstJson.toJsonString(analyzeKotlinSources(sources, classpath.map { File(it) }))
+    fun analyzeSources(stdlib: String, sources: Map<String, String>, classpath: List<String>): String =
+        TypedAstJson.toJsonString(analyzeKotlinSources(sources, classpath.map { File(it) }, stdlibRoot(stdlib)))
+
+    private fun stdlibRoot(stdlib: String): File? = stdlib.takeIf { it.isNotEmpty() }?.let { File(it) }
 }

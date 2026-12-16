@@ -50,19 +50,19 @@ private data class NamedSource(val relativePath: String, val content: String, va
  * Convenience overload: discovers all `.kt` files under [sourceRoot] and analyses them.
  * Use the two-parameter overload when you need to analyse a specific subset of files.
  */
-fun analyzeKotlinProject(sourceRoot: File, extraClasspath: List<File> = emptyList()): TypedAst {
+fun analyzeKotlinProject(sourceRoot: File, extraClasspath: List<File> = emptyList(), stdlibRoot: File? = null): TypedAst {
     val files = sourceRoot.walkTopDown()
         .filter { it.extension == "kt" }
         .sortedBy { it.absolutePath }
         .toList()
-    return analyzeKotlinProject(files, sourceRoot, extraClasspath)
+    return analyzeKotlinProject(files, sourceRoot, extraClasspath, stdlibRoot)
 }
 
 /**
  * Runs semantic analysis on all [files] under [sourceRoot] using the Kotlin K1 compiler
  * pipeline, returning a [TypedAst]. See [analyzeNamedSources] for full documentation.
  */
-fun analyzeKotlinProject(files: List<File>, sourceRoot: File, extraClasspath: List<File> = emptyList()): TypedAst {
+fun analyzeKotlinProject(files: List<File>, sourceRoot: File, extraClasspath: List<File> = emptyList(), stdlibRoot: File? = null): TypedAst {
     val namedSources = files.map { file ->
         val content = file.readText().normalizeLf()
         NamedSource(
@@ -71,7 +71,7 @@ fun analyzeKotlinProject(files: List<File>, sourceRoot: File, extraClasspath: Li
             contentHash = sha256(content.toByteArray(Charsets.UTF_8)),
         )
     }
-    return analyzeNamedSources(namedSources, sourceRoot.absolutePath, extraClasspath)
+    return analyzeNamedSources(namedSources, sourceRoot.absolutePath, extraClasspath, stdlibRoot)
 }
 
 /**
@@ -85,7 +85,7 @@ fun analyzeKotlinProject(files: List<File>, sourceRoot: File, extraClasspath: Li
  * Use [analyzeKotlinProject] when all files share a known source root and relative paths matter.
  * Use [analyzeKotlinSources] for in-memory / test use cases.
  */
-fun analyzeKotlinFileList(files: List<File>, extraClasspath: List<File> = emptyList()): TypedAst {
+fun analyzeKotlinFileList(files: List<File>, extraClasspath: List<File> = emptyList(), stdlibRoot: File? = null): TypedAst {
     val fsRoot = files.firstOrNull()?.canonicalFile?.toPath()?.root?.toString() ?: "/"
     require(files.all { it.canonicalFile.toPath().root.toString() == fsRoot }) {
         "All source files must share the same filesystem root; found: ${files.map { it.canonicalFile.toPath().root }.toSet()}"
@@ -100,7 +100,7 @@ fun analyzeKotlinFileList(files: List<File>, extraClasspath: List<File> = emptyL
             contentHash = sha256(content.toByteArray(Charsets.UTF_8)),
         )
     }
-    return analyzeNamedSources(namedSources, fsRoot, extraClasspath)
+    return analyzeNamedSources(namedSources, fsRoot, extraClasspath, stdlibRoot)
 }
 
 /**
@@ -108,7 +108,7 @@ fun analyzeKotlinFileList(files: List<File>, extraClasspath: List<File> = emptyL
  * source content (e.g. `mapOf("Foo.kt" to "class Foo")`). No files are written to disk.
  * Content is LF-normalized automatically before being passed to the K1 compiler.
  */
-fun analyzeKotlinSources(sources: Map<String, String>, extraClasspath: List<File> = emptyList()): TypedAst {
+fun analyzeKotlinSources(sources: Map<String, String>, extraClasspath: List<File> = emptyList(), stdlibRoot: File? = null): TypedAst {
     val namedSources = sources.map { (name, content) ->
         val normalizedContent = content.normalizeLf()
         NamedSource(
@@ -117,7 +117,7 @@ fun analyzeKotlinSources(sources: Map<String, String>, extraClasspath: List<File
             contentHash = sha256(normalizedContent.toByteArray(Charsets.UTF_8)),
         )
     }
-    return analyzeNamedSources(namedSources, "", extraClasspath)
+    return analyzeNamedSources(namedSources, "", extraClasspath, stdlibRoot)
 }
 
 /**
@@ -134,7 +134,12 @@ fun analyzeKotlinSources(sources: Map<String, String>, extraClasspath: List<File
  */
 @OptIn(K1Deprecation::class, org.jetbrains.kotlin.config.CompilerConfiguration.Internals::class)
 @Suppress("DEPRECATION", "DEPRECATION_ERROR") // K1 API deprecated at ERROR level in Kotlin 2.3+
-private fun analyzeNamedSources(namedSources: List<NamedSource>, sourceRootPath: String, extraClasspath: List<File>): TypedAst {
+private fun analyzeNamedSources(
+    namedSources: List<NamedSource>,
+    sourceRootPath: String,
+    extraClasspath: List<File>,
+    stdlibRoot: File?,
+): TypedAst {
     val configuration = CompilerConfiguration()
     configuration.put(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY, MessageCollector.NONE)
     configuration.put(CommonConfigurationKeys.MODULE_NAME, "typemapper")
@@ -142,7 +147,9 @@ private fun analyzeNamedSources(namedSources: List<NamedSource>, sourceRootPath:
     configuration.put(JVMConfigurationKeys.JDK_HOME, File(System.getProperty("java.home")))
     configuration.configureJdkClasspathRoots()
 
-    val stdlibJar = Unit::class.java.protectionDomain?.codeSource?.location?.toURI()?.let { File(it) }
+    // The standard library that the analysed code sees. Without an explicit root it is the jar this engine runs
+    // from, which for the shaded engine jar would expose every bundled compiler class to the analysed project.
+    val stdlibJar = stdlibRoot ?: Unit::class.java.protectionDomain?.codeSource?.location?.toURI()?.let { File(it) }
     if (stdlibJar != null && stdlibJar.exists()) configuration.addJvmClasspathRoots(listOf(stdlibJar))
     if (extraClasspath.isNotEmpty()) configuration.addJvmClasspathRoots(extraClasspath)
 

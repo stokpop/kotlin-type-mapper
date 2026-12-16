@@ -94,4 +94,23 @@ class IsolatedEngineTest {
 
         assertEquals(listOf("com.example.Bar"), ast.files.single().declarations.map { it.fqName })
     }
+
+    // Without a standard library root of its own, the shaded engine jar itself becomes the analysis classpath.
+    @Test
+    fun `an analysed project cannot see the classes that are bundled in the engine`() {
+        val bundled = mapOf(
+            "Bundled.kt" to """
+                package com.example
+
+                import org.jetbrains.kotlin.com.intellij.openapi.util.Disposer
+
+                fun f() = Disposer.newDisposable()
+            """.trimIndent()
+        )
+
+        val file = analyzeKotlinSources(bundled).files.single()
+
+        assertTrue(file.calls.none { "Disposer" in it.calleeFqName }, "a bundled compiler class must not resolve: ${file.calls}")
+        assertTrue(file.unresolvedReferences.any { it.name == "Disposer" }, "the reference must be unresolved: ${file.unresolvedReferences}")
+    }
 }

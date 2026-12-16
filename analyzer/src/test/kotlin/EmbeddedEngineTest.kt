@@ -105,6 +105,41 @@ class EmbeddedEngineTest {
         assertEquals(a.length(), b.length())
     }
 
+    private val embeddedStdlibDigest: String by lazy {
+        sha256(EmbeddedEngine::class.java.getResourceAsStream("/ktm-engine/stdlib.jar")!!)
+    }
+
+    @Test
+    fun `the standard library is extracted next to the engine`(@TempDir cache: File) {
+        val engine = withCache(cache) { EmbeddedEngine.extract()!! }
+
+        val stdlib = EmbeddedEngine.stdlibNextTo(engine)
+
+        assertNotNull(stdlib, "a standard library jar must sit next to the engine")
+        assertEquals(embeddedStdlibDigest, sha256(stdlib!!.inputStream()))
+        ZipFile(stdlib).use { zip ->
+            assertNotNull(zip.getEntry("kotlin/Unit.class"))
+            assertTrue(zip.getEntry("nl/stokpop/typemapper/engine/EngineEntry.class") == null, "it must not contain the engine")
+        }
+    }
+
+    @Test
+    fun `a cached standard library with other content is neither used nor overwritten`(@TempDir cache: File) {
+        val engine = withCache(cache) { EmbeddedEngine.extract()!! }
+        val planted = EmbeddedEngine.stdlibNextTo(engine)!!
+        val foreign = "not the standard library".toByteArray()
+        planted.writeBytes(foreign)
+
+        val used = withCache(cache) { EmbeddedEngine.extract()!! }
+        try {
+            assertNotEquals(engine, used, "a cache with a foreign standard library must not be used")
+            assertEquals(embeddedStdlibDigest, sha256(EmbeddedEngine.stdlibNextTo(used)!!.inputStream()))
+            assertArrayEquals(foreign, planted.readBytes(), "a file in the cache must not be overwritten")
+        } finally {
+            discard(used, cache)
+        }
+    }
+
     @Test
     fun `a cached jar with other content is neither loaded nor overwritten`(@TempDir cache: File) {
         val planted = withCache(cache) { EmbeddedEngine.extract()!! }
@@ -151,7 +186,11 @@ class EmbeddedEngineTest {
             assertTrue(results.all { hasEmbeddedContent(it) }, "every caller must get a complete engine")
             val cacheEntries = cache.listFiles { file -> file.isDirectory }!!
             assertEquals(1, cacheEntries.size)
-            assertEquals(listOf("engine.jar"), cacheEntries.single().list()!!.filter { it != "in-use.lock" }, "no temporary files may be left")
+            assertEquals(
+                listOf("engine.jar", "stdlib.jar"),
+                cacheEntries.single().list()!!.filter { it != "in-use.lock" }.sorted(),
+                "no temporary files may be left",
+            )
         } finally {
             results.forEach { discard(it, cache) }
         }

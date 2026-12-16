@@ -12,8 +12,17 @@ val engineJar: Configuration by configurations.creating {
     isCanBeResolved = true
 }
 
+// The plain Kotlin standard library, embedded next to the engine: it is what the analysed code sees. The shaded
+// engine jar bundles the whole compiler and must not be the analysed project's classpath.
+val stdlibJar: Configuration by configurations.creating {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    isTransitive = false
+}
+
 dependencies {
     engineJar(project(path = ":engine", configuration = "shadowRuntimeElements"))
+    stdlibJar(kotlin("stdlib"))
     implementation(kotlin("stdlib"))
     api(project(":model"))
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
@@ -26,6 +35,10 @@ tasks.processResources {
     from(engineJar) {
         into("ktm-engine")
         rename { "engine.jar" }
+    }
+    from(stdlibJar) {
+        into("ktm-engine")
+        rename { "stdlib.jar" }
     }
 }
 

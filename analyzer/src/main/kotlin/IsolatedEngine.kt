@@ -37,6 +37,13 @@ class IsolatedEngine(private val engineClasspath: List<File> = defaultEngineClas
 
     private var engineLoader: URLClassLoader? = null
 
+    /**
+     * The standard library jar extracted next to a single engine jar. It is what the analysed code sees, so that
+     * the bundled compiler classes of the shaded engine jar are not part of the analysed project's classpath.
+     */
+    private val stdlibRoot: String =
+        engineClasspath.singleOrNull()?.let { EmbeddedEngine.stdlibNextTo(it) }?.path ?: ""
+
     fun analyzeSources(sources: Map<String, String>, classpath: List<File> = emptyList()): TypedAst =
         TypedAstJson.fromString(analyzeSourcesToJson(sources, classpath))
 
@@ -95,7 +102,7 @@ class IsolatedEngine(private val engineClasspath: List<File> = defaultEngineClas
         val previous = Thread.currentThread().contextClassLoader
         Thread.currentThread().contextClassLoader = loader
         try {
-            return invokeEngineEntry(loader, method, parameterTypes, arguments.toList())
+            return invokeEngineEntry(loader, method, parameterTypes, arguments.toList(), stdlibRoot)
         } finally {
             Thread.currentThread().contextClassLoader = previous
         }
@@ -110,14 +117,21 @@ class IsolatedEngine(private val engineClasspath: List<File> = defaultEngineClas
 internal const val ENGINE_ENTRY_CLASS = "nl.stokpop.typemapper.engine.EngineEntry"
 
 /**
- * Calls a static method of the engine entry that is loaded by [loader]. JDK exceptions of the
+ * Calls a static method of the engine entry that is loaded by [loader]; [stdlib] is the Kotlin standard library jar that
+ * the analysed code sees, or an empty string for the one the engine runs from. JDK exceptions of the
  * analysis (for example an invalid argument) are rethrown as they are; any other failure is wrapped.
  */
-internal fun invokeEngineEntry(loader: ClassLoader, method: String, parameterTypes: List<Class<*>>, arguments: List<Any>): String {
+internal fun invokeEngineEntry(
+    loader: ClassLoader,
+    method: String,
+    parameterTypes: List<Class<*>>,
+    arguments: List<Any>,
+    stdlib: String,
+): String {
     val entry = loader.loadClass(ENGINE_ENTRY_CLASS)
-    val target = entry.getMethod(method, *parameterTypes.toTypedArray())
+    val target = entry.getMethod(method, String::class.java, *parameterTypes.toTypedArray())
     try {
-        return target.invoke(null, *arguments.toTypedArray()) as String
+        return target.invoke(null, stdlib, *arguments.toTypedArray()) as String
     } catch (e: InvocationTargetException) {
         val cause = e.targetException
         if (cause.javaClass.classLoader == null) {

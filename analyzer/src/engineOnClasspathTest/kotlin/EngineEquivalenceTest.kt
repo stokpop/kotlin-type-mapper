@@ -91,7 +91,8 @@ class EngineEquivalenceTest {
         val inProcessFailure = runCatching {
             IdeLikeLoader(engineUrls, platformLoader).use { host ->
                 val entry = host.loadClass("nl.stokpop.typemapper.engine.EngineEntry")
-                entry.getMethod("analyzeSources", Map::class.java, List::class.java).invoke(null, sources, emptyList<String>())
+                entry.getMethod("analyzeSources", String::class.java, Map::class.java, List::class.java)
+                    .invoke(null, "", sources, emptyList<String>())
             }
         }
         if (inProcessFailure.isSuccess) {

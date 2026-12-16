@@ -73,6 +73,8 @@ import java.time.Duration
 internal object EmbeddedEngine {
 
     private const val RESOURCE = "/ktm-engine/engine.jar"
+    private const val STDLIB_RESOURCE = "/ktm-engine/stdlib.jar"
+    private const val STDLIB_FILE = "stdlib.jar"
     private const val BUFFER_SIZE = 64 * 1024
     private const val HASH_LENGTH = 16
     private const val PRIVATE_PREFIX = "ktm-engine-private-"
@@ -110,7 +112,17 @@ internal object EmbeddedEngine {
         return cachedEngine(expectedDigest) ?: privateCopyOrExplain()
     }
 
-    private fun openResource(): InputStream? = EmbeddedEngine::class.java.getResourceAsStream(RESOURCE)
+    private fun openResource(name: String = RESOURCE): InputStream? = EmbeddedEngine::class.java.getResourceAsStream(name)
+
+    /** SHA-256 of the embedded standard library jar, or null when none is embedded. */
+    private fun stdlibDigest(): String? = openResource(STDLIB_RESOURCE)?.use { digest(it) }
+
+    /**
+     * The standard library jar next to an engine jar, if there is one. Analysed code sees this jar and not the
+     * engine jar, which bundles the compiler: the project must not be able to resolve those classes.
+     */
+    internal fun stdlibNextTo(engineJar: File): File? =
+        engineJar.toPath().resolveSibling(STDLIB_FILE).takeIf { Files.isRegularFile(it, LinkOption.NOFOLLOW_LINKS) }?.toFile()
 
     private fun cachedEngine(expectedDigest: String): File? {
         val configured = System.getProperty(CACHE_PROPERTY)?.let { Path.of(it) }
@@ -126,13 +138,20 @@ internal object EmbeddedEngine {
             return null
         }
         val target = directory.resolve("engine.jar")
+        val stdlibTarget = directory.resolve(STDLIB_FILE)
+        val stdlibExpected = stdlibDigest()
         if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
-            publish(directory, target)
+            publish(directory, target, RESOURCE)
+        }
+        if (stdlibExpected != null && !Files.exists(stdlibTarget, LinkOption.NOFOLLOW_LINKS)) {
+            publish(directory, stdlibTarget, STDLIB_RESOURCE)
         }
         if (!acquireUse(directory)) {
             return null
         }
-        val usable = target.toFile().takeIf { hasDigest(target, expectedDigest) }
+        val usable = target.toFile().takeIf {
+            hasDigest(target, expectedDigest) && (stdlibExpected == null || hasDigest(stdlibTarget, stdlibExpected))
+        }
         if (usable == null) {
             releaseUse(directory)
         } else {
@@ -204,11 +223,11 @@ internal object EmbeddedEngine {
             false
         }
 
-    /** Writes the engine to a temporary file next to [target] and renames it, so [target] is never partial. */
-    private fun publish(directory: Path, target: Path) {
+    /** Writes [resource] to a temporary file next to [target] and renames it, so [target] is never partial. */
+    private fun publish(directory: Path, target: Path, resource: String) {
         val temporary = Files.createTempFile(directory, "engine-", ".tmp")
         try {
-            openResource()?.use { stream -> Files.newOutputStream(temporary).use { stream.copyTo(it, BUFFER_SIZE) } }
+            openResource(resource)?.use { stream -> Files.newOutputStream(temporary).use { stream.copyTo(it, BUFFER_SIZE) } }
             moveIntoPlace(temporary, target)
         } catch (e: IOException) {
             // Another process may have published first, or the disk may be full. The caller checks the
@@ -246,6 +265,9 @@ internal object EmbeddedEngine {
         val target = directory.resolve("engine.jar")
         val stream = openResource() ?: throw IOException("The embedded engine is missing")
         stream.use { input -> Files.newOutputStream(target, StandardOpenOption.CREATE_NEW).use { input.copyTo(it, BUFFER_SIZE) } }
+        openResource(STDLIB_RESOURCE)?.use { input ->
+            Files.newOutputStream(directory.resolve(STDLIB_FILE), StandardOpenOption.CREATE_NEW).use { input.copyTo(it, BUFFER_SIZE) }
+        }
         // Deleted in reverse order of registration: the jar first, then its directory.
         directory.toFile().deleteOnExit()
         target.toFile().deleteOnExit()

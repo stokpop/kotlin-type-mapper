@@ -115,7 +115,8 @@ Execution (`EngineAccess`):
 Isolated execution:
 
 - `EmbeddedEngine` computes the SHA-256 of the embedded resource and uses
-  `<cache>/<first 16 hex>/engine.jar`. The cache is `<java.io.tmpdir>/kotlin-type-mapper-engine-<user>` or
+  `<cache>/<first 16 hex>/engine.jar`, next to the plain Kotlin standard library as `stdlib.jar` (a second embedded
+  resource, verified by its own SHA-256). The cache is `<java.io.tmpdir>/kotlin-type-mapper-engine-<user>` or
   `-Dtypemapper.engine.cache`. Extraction removes cached engines of other versions older than 7 days (only directories named like an engine hash that pass the safety checks) and orphaned private directories older than a day, but never a directory that is in use: every engine holds a shared lock on `in-use.lock` in its directory while it exists, and a sweep must take that lock exclusively first. The operating system releases the lock when a process dies. Not covered: a lock that cannot be taken falls back to a private copy, and the window between a sweep's check and its delete is tiny but not closed. A different engine location can be given with
   `-Dtypemapper.engine.classpath`.
 - The extracted jar is executed with the caller's privileges, so a shared, predictable cache must not be
@@ -143,6 +144,14 @@ Isolated execution:
 - Not covered by tests: the owner check (it needs a second user), and file systems without atomic rename.
   The digest check is what keeps a partial or replaced file from being loaded there. A hostile process
   running as the same user, or as root, is out of scope.
+- The analysed code sees `stdlib.jar` as its standard library, not the engine jar (review of PR 40). Without it the
+  shaded engine jar would be the analysis classpath, and a project could resolve the bundled compiler, coroutines and
+  serialization classes, ahead of its own versions. The engine takes the root as an explicit `stdlib` argument of
+  `EngineEntry`; an empty string keeps the old rule (the jar the engine runs from: in-process, tests, the CLI). An
+  `IsolatedEngine` over a single engine jar uses a `stdlib.jar` next to it if there is one; a custom
+  `typemapper.engine.classpath` without one keeps the engine jar as the root. Measured on five source trees: the output
+  differs from the old behaviour only where the project referenced classes bundled in the engine that are not on its own
+  classpath (they are now unresolved, as in 0.8.0).
 - `IsolatedEngine` loads the jar with a `URLClassLoader` whose only parent is
   `ClassLoader.getPlatformClassLoader()`, so a host's classes are never delegated to.
 - Both modes call `EngineEntry` reflectively; its signatures use JDK types only. The result crosses the
