@@ -19,6 +19,9 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.lang.System.Logger
+import java.nio.channels.FileChannel
+import java.nio.channels.FileLock
+import java.nio.channels.OverlappingFileLockException
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.FileSystems
@@ -26,6 +29,9 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption.CREATE
+import java.nio.file.StandardOpenOption.READ
+import java.nio.file.StandardOpenOption.WRITE
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.FileAttribute
 import java.nio.file.attribute.PosixFilePermission
@@ -60,6 +66,9 @@ import java.time.Duration
  * `IsolatedEngine.close`, after its classloader is closed, for the jars of that engine only). A shared cache jar is never
  * deleted by a running process; extraction removes cached engines of other versions that are older
  * than [staleAfter], and private directories orphaned by dead processes older than [orphanAfter].
+ * An engine directory in use is never removed, however old: every engine holds a shared lock on
+ * `in-use.lock` in its directory while it exists, and a sweep only removes a directory when it can take
+ * that lock exclusively. The operating system releases the lock when a process dies.
  */
 internal object EmbeddedEngine {
 
@@ -78,7 +87,13 @@ internal object EmbeddedEngine {
     /** Private directories of processes that are gone are removed after this time. */
     internal var orphanAfter: Duration = Duration.ofDays(1)
 
+    private const val LOCK_FILE = "in-use.lock"
+
     private val privateDirectories = mutableListOf<Path>()
+
+    private class Hold(val channel: FileChannel, val lock: FileLock, var users: Int)
+
+    private val holds = HashMap<Path, Hold>()
 
     @Volatile
     private var orphansSwept = false
@@ -114,19 +129,27 @@ internal object EmbeddedEngine {
         if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
             publish(directory, target)
         }
+        if (!acquireUse(directory)) {
+            return null
+        }
         val usable = target.toFile().takeIf { hasDigest(target, expectedDigest) }
-        if (usable != null) {
+        if (usable == null) {
+            releaseUse(directory)
+        } else {
             sweepStale(directory.parent, directory)
         }
         return usable
     }
 
-    /** Removes cached engines of other versions that are old, only if they are named like one and are safe to touch. */
+    /**
+     * Removes cached engines of other versions that are old and unused, only if they are named like one and are safe to touch.
+     * The lock is checked before the safety check, because that check creates a probe file and so refreshes the directory's time.
+     */
     private fun sweepStale(root: Path, keep: Path) {
         try {
             Files.newDirectoryStream(root).use { children ->
                 for (child in children) {
-                    if (child != keep && HASH_DIRECTORY.matches(child.fileName.toString()) && isOlderThan(child, staleAfter) && isPrivate(child)) {
+                    if (child != keep && HASH_DIRECTORY.matches(child.fileName.toString()) && isOlderThan(child, staleAfter) && isUnused(child) && isPrivate(child)) {
                         deleteEngineDirectory(child)
                     }
                 }
@@ -148,7 +171,7 @@ internal object EmbeddedEngine {
         try {
             Files.newDirectoryStream(temporary, "$PRIVATE_PREFIX*").use { children ->
                 for (child in children) {
-                    if (isOlderThan(child, orphanAfter) && ownedByCurrentUser(child)) {
+                    if (isOlderThan(child, orphanAfter) && ownedByCurrentUser(child) && isUnused(child)) {
                         deleteEngineDirectory(child)
                     }
                 }
@@ -219,6 +242,7 @@ internal object EmbeddedEngine {
     private fun privateCopy(): File {
         val directory = Files.createTempDirectory(PRIVATE_PREFIX)
         synchronized(privateDirectories) { privateDirectories.add(directory) }
+        acquireUse(directory)
         val target = directory.resolve("engine.jar")
         val stream = openResource() ?: throw IOException("The embedded engine is missing")
         stream.use { input -> Files.newOutputStream(target, StandardOpenOption.CREATE_NEW).use { input.copyTo(it, BUFFER_SIZE) } }
@@ -243,9 +267,95 @@ internal object EmbeddedEngine {
             privateDirectories.filter { it.resolve("engine.jar").toAbsolutePath().normalize() in owned }
                 .also { privateDirectories.removeAll(it.toSet()) }
         }
+        owned.forEach { it.parent?.let(::releaseUse) }
         // Closing the classloader does not close every handle on the jar (an open file descriptor remains on
         // Linux), so on Windows the delete can fail. Such a copy is left for a later orphan sweep.
         directories.forEach { deleteEngineDirectory(it) }
+    }
+
+    /**
+     * Records that this process uses the engine in [directory], by holding a shared lock on its lock file,
+     * so that no sweep removes it. Returns false if the lock cannot be taken, for example because a sweep
+     * holds it at this moment; the caller then uses a private copy.
+     */
+    internal fun acquireUse(directory: Path): Boolean {
+        val key = directory.toAbsolutePath().normalize()
+        synchronized(holds) {
+            holds[key]?.let {
+                it.users++
+                return true
+            }
+            return try {
+                val channel = FileChannel.open(key.resolve(LOCK_FILE), CREATE, READ, WRITE)
+                val lock = try {
+                    channel.tryLock(0, Long.MAX_VALUE, true)
+                } catch (e: IOException) {
+                    channel.close()
+                    throw e
+                }
+                if (lock == null) {
+                    channel.close()
+                    false
+                } else {
+                    holds[key] = Hold(channel, lock, 1)
+                    true
+                }
+            } catch (e: IOException) {
+                false
+            } catch (e: OverlappingFileLockException) {
+                false
+            }
+        }
+    }
+
+    internal fun releaseUse(directory: Path) {
+        val key = directory.toAbsolutePath().normalize()
+        synchronized(holds) {
+            val hold = holds[key] ?: return
+            if (--hold.users <= 0) {
+                holds.remove(key)
+                try {
+                    hold.lock.release()
+                } catch (e: IOException) {
+                    // Closing the channel below releases it as well.
+                } finally {
+                    hold.channel.close()
+                }
+            }
+        }
+    }
+
+    /** The engine directories this process holds. */
+    internal fun inUse(): List<Path> = synchronized(holds) { holds.keys.toList() }
+
+    /** Releases everything this process holds and deletes its private copies. For tests. */
+    internal fun releaseAll() {
+        val jars = inUse().map { it.resolve("engine.jar").toFile() }
+        synchronized(holds) { holds.keys.toList() }.forEach { directory ->
+            while (synchronized(holds) { directory in holds }) {
+                releaseUse(directory)
+            }
+        }
+        release(jars + privateCopies())
+    }
+
+    /** Whether no process holds the engine in [directory]: its lock can be taken exclusively. */
+    private fun isUnused(directory: Path): Boolean {
+        val key = directory.toAbsolutePath().normalize()
+        if (synchronized(holds) { key in holds }) {
+            return false
+        }
+        val lockFile = key.resolve(LOCK_FILE)
+        if (!Files.exists(lockFile, LinkOption.NOFOLLOW_LINKS)) {
+            return true
+        }
+        return try {
+            FileChannel.open(lockFile, READ, WRITE).use { channel -> channel.tryLock()?.also { it.release() } != null }
+        } catch (e: IOException) {
+            false
+        } catch (e: OverlappingFileLockException) {
+            false
+        }
     }
 
     /** Creates [directory] for the current user only if it does not exist, and returns it if it is safe to use. */

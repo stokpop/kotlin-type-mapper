@@ -48,7 +48,7 @@ class EngineLifecycleTest {
         System.clearProperty(EmbeddedEngine.CACHE_PROPERTY)
         EmbeddedEngine.sharedCacheByDefault = posix
         KotlinTypeMapper.shutdown()
-        EmbeddedEngine.release(EmbeddedEngine.privateCopies())
+        EmbeddedEngine.releaseAll()
     }
 
     @Test
@@ -156,6 +156,12 @@ class EngineLifecycleTest {
         assertEquals(listOf("com.example.Life"), analyzeOnce())
     }
 
+    /** Taking the lock creates the lock file, which refreshes the directory's time; the tests must keep it old. */
+    private fun acquireAndAge(directory: File, daysOld: Long) {
+        EmbeddedEngine.acquireUse(directory.toPath())
+        assertTrue(directory.setLastModified(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(daysOld)))
+    }
+
     private fun staleDirectory(cache: File, name: String, daysOld: Long): File {
         val directory = File(cache, name).also { it.mkdirs() }
         if (posix) {
@@ -191,6 +197,94 @@ class EngineLifecycleTest {
         EmbeddedEngine.extract()
 
         assertTrue(old.exists(), "a directory that fails the safety checks is left alone")
+    }
+
+    @Test
+    fun `an old engine directory that is in use is not removed until it is released`(@TempDir cache: File) {
+        val old = staleDirectory(cache, "0000000000000004", 30)
+        System.setProperty(EmbeddedEngine.CACHE_PROPERTY, cache.path)
+        acquireAndAge(old, 30)
+
+        EmbeddedEngine.extract()
+        assertTrue(old.exists(), "an engine that a running JVM uses must not be removed, however old")
+
+        EmbeddedEngine.releaseUse(old.toPath())
+        EmbeddedEngine.extract()
+        assertFalse(old.exists(), "once nobody uses it, the old engine is removed")
+    }
+
+    @Test
+    fun `an old engine directory used by another process is kept until that process ends`(@TempDir cache: File) {
+        val old = staleDirectory(cache, "0000000000000006", 30)
+        System.setProperty(EmbeddedEngine.CACHE_PROPERTY, cache.path)
+        val java = File(System.getProperty("java.home"), "bin/java").path
+        val child = ProcessBuilder(java, "-cp", System.getProperty("java.class.path"), "HoldMain", old.path)
+            .redirectErrorStream(true).start()
+        try {
+            assertEquals("HELD", child.inputStream.bufferedReader().readLine(), "the child must hold the directory")
+            assertTrue(old.setLastModified(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(30)))
+
+            EmbeddedEngine.extract()
+            assertTrue(old.exists(), "an engine that another process uses must not be removed")
+
+            child.outputStream.close()
+            assertTrue(child.waitFor(60, TimeUnit.SECONDS), "the child must end")
+            EmbeddedEngine.extract()
+            assertFalse(old.exists(), "once the other process has ended, the old engine is removed")
+        } finally {
+            child.destroyForcibly()
+        }
+    }
+
+    @Test
+    fun `an engine directory used twice stays protected until both uses are released`(@TempDir cache: File) {
+        val old = staleDirectory(cache, "0000000000000005", 30)
+        System.setProperty(EmbeddedEngine.CACHE_PROPERTY, cache.path)
+        acquireAndAge(old, 30)
+        EmbeddedEngine.acquireUse(old.toPath())
+
+        EmbeddedEngine.releaseUse(old.toPath())
+        EmbeddedEngine.extract()
+        assertTrue(old.exists(), "one user is left")
+
+        EmbeddedEngine.releaseUse(old.toPath())
+        EmbeddedEngine.extract()
+        assertFalse(old.exists())
+    }
+
+    @Test
+    fun `an orphan directory that is in use is not swept`(@TempDir tmp: File) {
+        val busy = staleDirectory(tmp, "ktm-engine-private-busy", 3)
+        acquireAndAge(busy, 3)
+
+        EmbeddedEngine.sweepOrphans(tmp.toPath())
+        assertTrue(busy.exists(), "a private copy in use must not be swept")
+
+        EmbeddedEngine.releaseUse(busy.toPath())
+        EmbeddedEngine.sweepOrphans(tmp.toPath())
+        assertFalse(busy.exists())
+    }
+
+    @Test
+    fun `an engine from the shared cache holds its cache directory until it is closed`(@TempDir cache: File) {
+        KotlinTypeMapper.shutdown()
+        System.setProperty(EmbeddedEngine.CACHE_PROPERTY, cache.path)
+        IsolatedEngine().use {
+            val directory = cache.walkTopDown().single { it.name == "engine.jar" }.parentFile.toPath().toAbsolutePath().normalize()
+            assertTrue(EmbeddedEngine.inUse().contains(directory), "the engine must hold its cache directory")
+        }
+        assertTrue(EmbeddedEngine.inUse().isEmpty(), "closing the engine releases the hold")
+    }
+
+    @Test
+    fun `a running engine holds its directory until it is closed`() {
+        KotlinTypeMapper.shutdown()
+        EmbeddedEngine.sharedCacheByDefault = false
+        IsolatedEngine().use {
+            val jar = EmbeddedEngine.privateCopies().single()
+            assertTrue(EmbeddedEngine.inUse().contains(jar.parentFile.toPath()), "the engine must hold its directory")
+        }
+        assertTrue(EmbeddedEngine.inUse().isEmpty(), "closing the engine releases the hold")
     }
 
     @Test

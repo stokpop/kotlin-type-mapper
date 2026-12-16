@@ -41,7 +41,7 @@ class EmbeddedEngineTest {
     // These tests extract engines without an IsolatedEngine, so nothing else releases their private copies.
     @AfterEach
     fun releasePrivateCopies() {
-        EmbeddedEngine.release(EmbeddedEngine.privateCopies())
+        EmbeddedEngine.releaseAll()
     }
 
     private fun <T> withCache(cache: File, action: () -> T): T {
@@ -151,7 +151,7 @@ class EmbeddedEngineTest {
             assertTrue(results.all { hasEmbeddedContent(it) }, "every caller must get a complete engine")
             val cacheEntries = cache.listFiles { file -> file.isDirectory }!!
             assertEquals(1, cacheEntries.size)
-            assertEquals(listOf("engine.jar"), cacheEntries.single().list()!!.toList(), "no temporary files may be left")
+            assertEquals(listOf("engine.jar"), cacheEntries.single().list()!!.filter { it != "in-use.lock" }, "no temporary files may be left")
         } finally {
             results.forEach { discard(it, cache) }
         }

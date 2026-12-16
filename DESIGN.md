@@ -116,7 +116,7 @@ Isolated execution:
 
 - `EmbeddedEngine` computes the SHA-256 of the embedded resource and uses
   `<cache>/<first 16 hex>/engine.jar`. The cache is `<java.io.tmpdir>/kotlin-type-mapper-engine-<user>` or
-  `-Dtypemapper.engine.cache`. Extraction removes cached engines of other versions older than 7 days (only directories named like an engine hash that pass the safety checks) and orphaned private directories older than a day. A different engine location can be given with
+  `-Dtypemapper.engine.cache`. Extraction removes cached engines of other versions older than 7 days (only directories named like an engine hash that pass the safety checks) and orphaned private directories older than a day, but never a directory that is in use: every engine holds a shared lock on `in-use.lock` in its directory while it exists, and a sweep must take that lock exclusively first. The operating system releases the lock when a process dies. Not covered: a lock that cannot be taken falls back to a private copy, and the window between a sweep's check and its delete is tiny but not closed. A different engine location can be given with
   `-Dtypemapper.engine.classpath`.
 - The extracted jar is executed with the caller's privileges, so a shared, predictable cache must not be
   trusted (review of PR 40). Where the file system has POSIX permissions both cache directories must be
