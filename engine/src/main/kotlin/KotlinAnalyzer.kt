@@ -212,6 +212,10 @@ private fun analyzeNamedSources(
             listOfNotNull(stdlibJar) + extraClasspath
         )
         val reflectionHierarchy = buildTypeHierarchy(seedTypes, classLoader)
+        val typeAnnotations = mergeSourceAnnotations(
+            buildTypeAnnotations(seedTypes, classLoader),
+            fileAsts.flatMap { it.declarations },
+        )
 
         // Build a source-derived hierarchy from K1 analysis results (available without compiled
         // classes). This captures user-defined class supertypes (e.g. "class Foo : Serializable")
@@ -226,7 +230,7 @@ private fun analyzeNamedSources(
         }
         val typeHierarchy = sourceHierarchy + reflectionHierarchy   // reflection wins on conflict
 
-        return TypedAst(sourceRoot = sourceRootPath, files = fileAsts, typeHierarchy = typeHierarchy)
+        return TypedAst(sourceRoot = sourceRootPath, files = fileAsts, typeHierarchy = typeHierarchy, typeAnnotations = typeAnnotations)
     } finally {
         Disposer.dispose(disposable)
     }

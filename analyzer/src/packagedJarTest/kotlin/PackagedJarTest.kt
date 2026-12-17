@@ -51,6 +51,15 @@ class PackagedJarTest {
     }
 
     @Test
+    fun `the annotations of a referenced class are read from its class file with the ASM of the engine`() {
+        val ast = KotlinTypeMapper.fromSources(
+            mapOf("Use.kt" to "package com.example\n\nfun use(function: java.util.function.Function<String, String>) = function.apply(\"a\")"),
+        )
+
+        assertTrue("java.lang.FunctionalInterface" in ast.typeAnnotations["java.util.function.Function"].orEmpty(), "got ${ast.typeAnnotations}")
+    }
+
+    @Test
     fun `the engine is loaded in place from the entries of the jar`() {
         IsolatedEngine().use { engine ->
             engine.analyzeSources(sources)

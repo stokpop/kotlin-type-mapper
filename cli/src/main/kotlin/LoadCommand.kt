@@ -36,5 +36,6 @@ class LoadCommand : CliktCommand("load") {
         echo("Declarations    : ${ast.declarations().size}")
         echo("Call sites      : ${ast.calls().size}")
         echo("Type hierarchy  : ${ast.typeHierarchy.size} types")
+        echo("Type annotations: ${ast.typeAnnotations.size} types")
     }
 }
