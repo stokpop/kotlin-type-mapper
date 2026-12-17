@@ -209,21 +209,36 @@ private val PRIMITIVE_ARRAYS = mapOf(
     "double" to "kotlin.DoubleArray",
 )
 
+private val BOXED_ARRAY_ELEMENTS = mapOf(
+    "java.lang.Integer" to "kotlin.Int",
+    "java.lang.Long" to "kotlin.Long",
+    "java.lang.Short" to "kotlin.Short",
+    "java.lang.Byte" to "kotlin.Byte",
+    "java.lang.Character" to "kotlin.Char",
+    "java.lang.Boolean" to "kotlin.Boolean",
+    "java.lang.Float" to "kotlin.Float",
+    "java.lang.Double" to "kotlin.Double",
+)
+
 /**
  * Matches the Java array type `[elementExpected][]` against a Kotlin type: a primitive array against its Kotlin array
  * class (`int[]` and `kotlin.IntArray`), a reference array against `kotlin.Array` whose element type is equivalent
- * (`java.lang.String[]` and `kotlin.Array<kotlin.String>`). The projection (`out`) and nullability of the element are
- * ignored, a star projection matches any element type, and `kotlin.Array` without a type argument is accepted too.
+ * (`java.lang.String[]` and `kotlin.Array<kotlin.String>`). A boxed element type is the Kotlin type in an array only
+ * (`java.lang.Integer[]` and `kotlin.Array<kotlin.Int>`), so it stays apart from `int[]`. The projection (`out`) and
+ * nullability of the element are ignored. An element type that is not known (`Array<*>`, or `kotlin.Array` without a
+ * type argument) only matches `Object[]`.
  */
 private fun arrayTypeMatches(elementExpected: String, actual: String): Boolean {
     val rawActual = actual.substringBefore('<').trimEnd('?')
     PRIMITIVE_ARRAYS[elementExpected]?.let { return rawActual == it }
     if (rawActual != "kotlin.Array") return false
+    val expectsObject = typeNamesEquivalent(elementExpected, "java.lang.Object")
     val typeArgumentsStart = actual.indexOf('<')
     val typeArgumentsEnd = actual.lastIndexOf('>')
-    if (typeArgumentsStart < 0 || typeArgumentsEnd < typeArgumentsStart) return true
+    if (typeArgumentsStart < 0 || typeArgumentsEnd < typeArgumentsStart) return expectsObject
     val element = actual.substring(typeArgumentsStart + 1, typeArgumentsEnd).trim().removePrefix("out ").removePrefix("in ").trim()
-    return element == "*" || typeMatchesEquivalent(elementExpected, element)
+    if (element == "*") return expectsObject
+    return typeMatchesEquivalent(BOXED_ARRAY_ELEMENTS[elementExpected] ?: elementExpected, element)
 }
 
 /**

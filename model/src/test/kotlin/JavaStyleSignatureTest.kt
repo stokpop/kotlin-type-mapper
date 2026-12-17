@@ -132,4 +132,45 @@ class JavaStyleSignatureTest {
         assertFalse(plain.matchesSigEquivalent("com.example.Foo#bar(java.lang.String[])"))
         assertEquals(false, plain.matchesSigEquivalent("com.example.Foo#bar(int[])"))
     }
+
+    @Test
+    fun `a Java boxed array matches the Kotlin array of that type, and stays apart from the primitive array`() {
+        val boxed = mapOf(
+            "java.lang.Integer" to "kotlin.Int",
+            "java.lang.Long" to "kotlin.Long",
+            "java.lang.Short" to "kotlin.Short",
+            "java.lang.Byte" to "kotlin.Byte",
+            "java.lang.Character" to "kotlin.Char",
+            "java.lang.Boolean" to "kotlin.Boolean",
+            "java.lang.Float" to "kotlin.Float",
+            "java.lang.Double" to "kotlin.Double",
+        )
+        boxed.forEach { (java, kotlin) ->
+            val site = call("com.example.Foo.bar", "com.example.Foo", arrayOf(typeOf(kotlin)))
+            assertTrue(site.matchesSigEquivalent("com.example.Foo#bar($java[])"), "$java[] is Array<$kotlin>")
+        }
+        val integers = call("com.example.Foo.bar", "com.example.Foo", arrayOf(typeOf("kotlin.Int")))
+        val ints = call("com.example.Foo.bar", "com.example.Foo", typeOf("kotlin.IntArray"))
+
+        assertFalse(integers.matchesSigEquivalent("com.example.Foo#bar(int[])"))
+        assertFalse(ints.matchesSigEquivalent("com.example.Foo#bar(java.lang.Integer[])"))
+        assertFalse(integers.matchesSigEquivalent("com.example.Foo#bar(java.lang.Long[])"))
+        assertTrue(call("com.example.Foo.bar", "com.example.Foo", arrayOf(arrayOf(typeOf("kotlin.Int"))))
+            .matchesSigEquivalent("com.example.Foo#bar(java.lang.Integer[][])"))
+    }
+
+    @Test
+    fun `an array of unknown element type only matches Object arrays`() {
+        val star = call(
+            "com.example.Foo.bar", "com.example.Foo",
+            TypeAst("kotlin.Array", "Array", typeArguments = listOf(TypeArgumentAst(TypeVariance.STAR, null))),
+        )
+        val bare = call("com.example.Foo.bar", "com.example.Foo", typeOf("kotlin.Array"))
+
+        listOf(star, bare).forEach { site ->
+            assertFalse(site.matchesSigEquivalent("com.example.Foo#bar(java.lang.String[])"))
+            assertFalse(site.matchesSigEquivalent("com.example.Foo#bar(java.lang.Integer[])"))
+            assertTrue(site.matchesSigEquivalent("com.example.Foo#bar(java.lang.Object[])"), "Array<*> is an Object[]")
+        }
+    }
 }

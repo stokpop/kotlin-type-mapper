@@ -43,6 +43,8 @@ fun TypedAst.callsMatchingPolymorphic(sig: String): List<CallSiteAst> {
         ?: return callsMatching(sig)   // no receiver constraint — same as callsMatching
 
     val subtypes = allSubtypesOf(targetReceiver)
+    // typeAccepts compares raw names, so it must not widen a signature that names type arguments (Box<kotlin.String>).
+    val targetHasNoTypeArguments = '<' !in targetReceiver
 
     return calls().filter { call ->
         if (call.matchesSig(sig)) return@filter true
@@ -51,7 +53,7 @@ fun TypedAst.callsMatchingPolymorphic(sig: String): List<CallSiteAst> {
             call.dispatchReceiverType?.fqName,
             call.extensionReceiverType?.fqName,
         )
-        val receiverIsSubtype = actualReceivers.any { it in subtypes || typeAccepts(targetReceiver, it) }
+        val receiverIsSubtype = actualReceivers.any { it in subtypes || (targetHasNoTypeArguments && typeAccepts(targetReceiver, it)) }
         if (!receiverIsSubtype) return@filter false
 
         if (parsed.methodName != "_") {
