@@ -24,9 +24,10 @@ package nl.stokpop.typemapper.model
  * receiverType  = fully-qualified type  |  "_" (match any receiver, including absent)
  * methodName    = identifier            |  "_" (match any name)  |  "<init>"
  * paramList     = paramType ("," paramType)*   (exact count)
- *               | "*"                          (any number of params)
+ *               | "*" or "_*"                  (any number of params)
  *               | (empty)                      (zero params)
  * paramType     = fully-qualified type  |  "_" (match any single param type)
+ *               | Java array type, e.g. "int[]" or "java.lang.String[]" (with the Equivalent variants)
  *
  * Receiver matching:
  *   The receiverType is checked against both dispatchReceiverType (regular method calls)
@@ -36,6 +37,8 @@ package nl.stokpop.typemapper.model
  * Generic types in signatures must be written in full, e.g.:
  *   kotlin.collections.List<kotlin.String>
  * Use "_" to skip a param type you don't want to constrain.
+ *
+ * Signatures written for PMD's Java `matchesSig` work too: "_*" is the same as "*", and Java array types work.
  *
  * Examples:
  *   "kotlin.String#trim()"
@@ -88,7 +91,7 @@ fun parseSig(sig: String): KotlinSig {
 
     val paramsStr = methodPart.substring(parenIdx + 1, methodPart.length - 1)
     val paramTypes: List<String>? = when {
-        paramsStr == "*"   -> null               // wildcard: any params
+        paramsStr == "*" || paramsStr == "_*" -> null   // wildcard: any params (_* is the Java spelling)
         paramsStr.isEmpty() -> emptyList()
         else               -> splitParams(paramsStr)
     }
@@ -184,13 +187,58 @@ fun List<CallSiteAst>.matchesSig(sig: String): List<CallSiteAst> = filter { it.m
  *
  * e.g. `typeMatchesEquivalent("java.lang.String", "kotlin.String")` → true
  * e.g. `typeMatchesEquivalent("java.util.List",   "kotlin.collections.List<String>")` → true (erasure)
+ * e.g. `typeMatchesEquivalent("int[]", "kotlin.IntArray")` → true, `typeMatchesEquivalent("java.lang.String[]", "kotlin.Array<kotlin.String>")` → true
  */
 fun typeMatchesEquivalent(expected: String, actual: String?): Boolean {
     if (actual == null) return false
     if (typeMatches(expected, actual)) return true
+    if (expected.endsWith("[]")) return arrayTypeMatches(expected.removeSuffix("[]"), actual)
     val rawExpected = expected.substringBefore('<')
     val rawActual   = actual.substringBefore('<')
     return typeNamesEquivalent(rawExpected, rawActual)
+}
+
+private val PRIMITIVE_ARRAYS = mapOf(
+    "int" to "kotlin.IntArray",
+    "long" to "kotlin.LongArray",
+    "short" to "kotlin.ShortArray",
+    "byte" to "kotlin.ByteArray",
+    "char" to "kotlin.CharArray",
+    "boolean" to "kotlin.BooleanArray",
+    "float" to "kotlin.FloatArray",
+    "double" to "kotlin.DoubleArray",
+)
+
+private val BOXED_ARRAY_ELEMENTS = mapOf(
+    "java.lang.Integer" to "kotlin.Int",
+    "java.lang.Long" to "kotlin.Long",
+    "java.lang.Short" to "kotlin.Short",
+    "java.lang.Byte" to "kotlin.Byte",
+    "java.lang.Character" to "kotlin.Char",
+    "java.lang.Boolean" to "kotlin.Boolean",
+    "java.lang.Float" to "kotlin.Float",
+    "java.lang.Double" to "kotlin.Double",
+)
+
+/**
+ * Matches the Java array type `[elementExpected][]` against a Kotlin type: a primitive array against its Kotlin array
+ * class (`int[]` and `kotlin.IntArray`), a reference array against `kotlin.Array` whose element type is equivalent
+ * (`java.lang.String[]` and `kotlin.Array<kotlin.String>`). A boxed element type is the Kotlin type in an array only
+ * (`java.lang.Integer[]` and `kotlin.Array<kotlin.Int>`), so it stays apart from `int[]`. The projection (`out`) and
+ * nullability of the element are ignored. An element type that is not known (`Array<*>`, or `kotlin.Array` without a
+ * type argument) only matches `Object[]`.
+ */
+private fun arrayTypeMatches(elementExpected: String, actual: String): Boolean {
+    val rawActual = actual.substringBefore('<').trimEnd('?')
+    PRIMITIVE_ARRAYS[elementExpected]?.let { return rawActual == it }
+    if (rawActual != "kotlin.Array") return false
+    val expectsObject = typeNamesEquivalent(elementExpected, "java.lang.Object")
+    val typeArgumentsStart = actual.indexOf('<')
+    val typeArgumentsEnd = actual.lastIndexOf('>')
+    if (typeArgumentsStart < 0 || typeArgumentsEnd < typeArgumentsStart) return expectsObject
+    val element = actual.substring(typeArgumentsStart + 1, typeArgumentsEnd).trim().removePrefix("out ").removePrefix("in ").trim()
+    if (element == "*") return expectsObject
+    return typeMatchesEquivalent(BOXED_ARRAY_ELEMENTS[elementExpected] ?: elementExpected, element)
 }
 
 /**
