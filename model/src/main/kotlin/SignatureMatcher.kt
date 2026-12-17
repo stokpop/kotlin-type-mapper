@@ -219,10 +219,10 @@ private fun arrayTypeMatches(elementExpected: String, actual: String): Boolean {
     val rawActual = actual.substringBefore('<').trimEnd('?')
     PRIMITIVE_ARRAYS[elementExpected]?.let { return rawActual == it }
     if (rawActual != "kotlin.Array") return false
-    val open = actual.indexOf('<')
-    val close = actual.lastIndexOf('>')
-    if (open < 0 || close < open) return true
-    val element = actual.substring(open + 1, close).trim().removePrefix("out ").removePrefix("in ").trim()
+    val typeArgumentsStart = actual.indexOf('<')
+    val typeArgumentsEnd = actual.lastIndexOf('>')
+    if (typeArgumentsStart < 0 || typeArgumentsEnd < typeArgumentsStart) return true
+    val element = actual.substring(typeArgumentsStart + 1, typeArgumentsEnd).trim().removePrefix("out ").removePrefix("in ").trim()
     return element == "*" || typeMatchesEquivalent(elementExpected, element)
 }
 
