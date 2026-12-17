@@ -166,6 +166,11 @@ fun TypedAst.isSubtypeOf(expectedFqn: String, actualFqn: String): Boolean {
     if (typeNamesEquivalent(rawExpected, rawActual)) {
         return true
     }
+    // A Mutable type accepts the same types as the Java type it maps to.
+    if (rawExpected.substringAfterLast('.').startsWith("Mutable") &&
+        typeEquivalents(rawActual).any { it in typeEquivalents(rawExpected) }) {
+        return true
+    }
     val subtypes = allSubtypesOf(rawExpected)
     return typeEquivalents(rawActual).any { it in subtypes }
 }
@@ -192,6 +197,12 @@ fun TypedAst.isSubtypeOfUpward(expectedFqn: String, actualFqn: String): Boolean 
     if (typeNamesEquivalent(rawExpected, rawActual)) {
         return true
     }
+    val expectedEquivalents = typeEquivalents(rawExpected)
+    // A Mutable type accepts the same types as the Java type it maps to.
+    if (rawExpected.substringAfterLast('.').startsWith("Mutable") &&
+        typeEquivalents(rawActual).any { it in expectedEquivalents }) {
+        return true
+    }
     val visited = mutableSetOf<String>()
     val queue = ArrayDeque(typeEquivalents(rawActual).toList())
     while (queue.isNotEmpty()) {
@@ -201,7 +212,7 @@ fun TypedAst.isSubtypeOfUpward(expectedFqn: String, actualFqn: String): Boolean 
         }
         for (sup in typeHierarchy[current] ?: emptyList()) {
             val rawSup = sup.rawTypeName()
-            if (typeNamesEquivalent(rawExpected, rawSup)) {
+            if (typeNamesEquivalent(rawExpected, rawSup) || typeEquivalents(rawSup).any { it in expectedEquivalents }) {
                 return true
             }
             queue.addAll(typeEquivalents(rawSup).filter { it !in visited })
@@ -210,6 +221,12 @@ fun TypedAst.isSubtypeOfUpward(expectedFqn: String, actualFqn: String): Boolean 
     return false
 }
 
-/** Returns [fqn] plus its Java↔Kotlin equivalent name(s), if any. */
-internal fun typeEquivalents(fqn: String): Set<String> =
-    setOfNotNull(fqn, KOTLIN_TO_JAVA[fqn], JAVA_TO_KOTLIN[fqn])
+/**
+ * Returns [fqn] plus its Java↔Kotlin equivalent name(s), if any. A Kotlin Mutable type (`MutableCollection`) gets
+ * the same equivalents as the Java type it maps to (`java.util.Collection`), because the hierarchy data names
+ * the Java collection types with the read-only Kotlin names.
+ */
+internal fun typeEquivalents(fqn: String): Set<String> {
+    val java = KOTLIN_TO_JAVA[fqn]
+    return setOfNotNull(fqn, java, JAVA_TO_KOTLIN[fqn], java?.let { JAVA_TO_KOTLIN[it] })
+}

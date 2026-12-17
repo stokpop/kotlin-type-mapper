@@ -219,7 +219,7 @@ kotlin.String#_()          any method on String
 kotlin.String#_(*)         any method, any params
 ```
 
-Signatures written for PMD's Java `matchesSig` also work in the Equivalent variants (`matchesSigEquivalent`, `matchesSigPolymorphic`): `_*` for any parameters, and Java array types, `int[]` for `kotlin.IntArray` and `java.lang.String[]` for `kotlin.Array<kotlin.String>` (the element type has to match, so `java.lang.Object[]` does not match an `Array<String>`).
+Signatures written for PMD's Java `matchesSig` also work in the Equivalent variants (`matchesSigEquivalent`, `matchesSigPolymorphic`): `_*` for any parameters, and Java array types, `int[]` for `kotlin.IntArray` and `java.lang.String[]` for `kotlin.Array<kotlin.String>` (the element type has to match, so `java.lang.Object[]` does not match an `Array<String>`). A Kotlin Mutable type (`kotlin.collections.MutableCollection`) matches the same receivers as the Java type it maps to (`java.util.Collection`), including `ArrayList` and `MutableList`.
 
 Extension functions are matched by their **extension receiver type**, not by a type-prefixed name. For `fun Dog.fetch()` called as `dog.fetch()`:
 

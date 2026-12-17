@@ -43,6 +43,7 @@ fun TypedAst.callsMatchingPolymorphic(sig: String): List<CallSiteAst> {
         ?: return callsMatching(sig)   // no receiver constraint — same as callsMatching
 
     val subtypes = allSubtypesOf(targetReceiver)
+    val targetEquivalents = typeEquivalents(targetReceiver)
 
     return calls().filter { call ->
         if (call.matchesSig(sig)) return@filter true
@@ -51,7 +52,7 @@ fun TypedAst.callsMatchingPolymorphic(sig: String): List<CallSiteAst> {
             call.dispatchReceiverType?.fqName,
             call.extensionReceiverType?.fqName,
         )
-        val receiverIsSubtype = actualReceivers.any { it in subtypes || it == targetReceiver }
+        val receiverIsSubtype = actualReceivers.any { it in subtypes || typeEquivalents(it).any { e -> e in targetEquivalents } }
         if (!receiverIsSubtype) return@filter false
 
         if (parsed.methodName != "_") {
