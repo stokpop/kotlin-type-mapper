@@ -20,8 +20,7 @@ import nl.stokpop.typemapper.model.TypedAst
 import nl.stokpop.typemapper.model.callsMatchingPolymorphic
 import nl.stokpop.typemapper.model.callsOnReceiverSubtype
 import nl.stokpop.typemapper.model.callsReturningSubtype
-import nl.stokpop.typemapper.model.isSubtypeOf
-import nl.stokpop.typemapper.model.isSubtypeOfUpward
+import nl.stokpop.typemapper.model.isSupertypeOf
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -101,36 +100,32 @@ class MutableCollectionSubtypeTest {
     fun `a Kotlin Mutable type accepts the same subtypes as the Java type`() {
         pairs.forEach { (mutable, java) ->
             receivers.forEach { receiver ->
-                assertEquals(ast.isSubtypeOf(java, receiver), ast.isSubtypeOf(mutable, receiver), "isSubtypeOf $mutable / $java for $receiver")
-                assertEquals(ast.isSubtypeOfUpward(java, receiver), ast.isSubtypeOfUpward(mutable, receiver), "isSubtypeOfUpward $mutable / $java for $receiver")
+                assertEquals(ast.isSupertypeOf(java, receiver), ast.isSupertypeOf(mutable, receiver), "isSupertypeOf $mutable / $java for $receiver")
             }
         }
     }
 
     @Test
     fun `the Mutable types match what the issue asks for`() {
-        assertTrue(ast.isSubtypeOf("kotlin.collections.MutableCollection", "java.util.ArrayList"))
-        assertTrue(ast.isSubtypeOf("kotlin.collections.MutableCollection", "kotlin.collections.MutableList"))
-        assertTrue(ast.isSubtypeOf("kotlin.collections.MutableCollection", "kotlin.collections.MutableSet"))
-        assertTrue(ast.isSubtypeOf("kotlin.collections.MutableList", "java.util.ArrayList"))
-        assertTrue(ast.isSubtypeOfUpward("kotlin.collections.MutableCollection", "java.util.ArrayList"))
-        assertTrue(ast.isSubtypeOfUpward("kotlin.collections.MutableList", "java.util.ArrayList"))
+        assertTrue(ast.isSupertypeOf("kotlin.collections.MutableCollection", "java.util.ArrayList"))
+        assertTrue(ast.isSupertypeOf("kotlin.collections.MutableCollection", "kotlin.collections.MutableList"))
+        assertTrue(ast.isSupertypeOf("kotlin.collections.MutableCollection", "kotlin.collections.MutableSet"))
+        assertTrue(ast.isSupertypeOf("kotlin.collections.MutableList", "java.util.ArrayList"))
     }
 
     @Test
     fun `unrelated types are still not matched`() {
-        assertFalse(ast.isSubtypeOf("kotlin.collections.MutableList", "kotlin.collections.MutableSet"))
-        assertFalse(ast.isSubtypeOf("kotlin.collections.MutableSet", "java.util.ArrayList"))
-        assertFalse(ast.isSubtypeOf("kotlin.collections.MutableMap", "java.util.ArrayList"))
-        assertFalse(ast.isSubtypeOf("kotlin.collections.MutableCollection", "com.example.Unrelated"))
-        assertFalse(ast.isSubtypeOfUpward("kotlin.collections.MutableSet", "java.util.ArrayList"))
+        assertFalse(ast.isSupertypeOf("kotlin.collections.MutableList", "kotlin.collections.MutableSet"))
+        assertFalse(ast.isSupertypeOf("kotlin.collections.MutableSet", "java.util.ArrayList"))
+        assertFalse(ast.isSupertypeOf("kotlin.collections.MutableMap", "java.util.ArrayList"))
+        assertFalse(ast.isSupertypeOf("kotlin.collections.MutableCollection", "com.example.Unrelated"))
     }
 
     @Test
     fun `the read-only types keep their documented behaviour`() {
-        assertFalse(ast.isSubtypeOf("kotlin.collections.List", "kotlin.collections.MutableList"), "pairwise, as documented")
-        assertTrue(ast.isSubtypeOf("kotlin.collections.List", "java.util.ArrayList"))
-        assertTrue(ast.isSubtypeOf("java.util.List", "kotlin.collections.MutableList"))
+        assertFalse(ast.isSupertypeOf("kotlin.collections.List", "kotlin.collections.MutableList"), "pairwise, as documented")
+        assertTrue(ast.isSupertypeOf("kotlin.collections.List", "java.util.ArrayList"))
+        assertTrue(ast.isSupertypeOf("java.util.List", "kotlin.collections.MutableList"))
     }
 
     @Test
@@ -189,23 +184,11 @@ class MutableCollectionSubtypeTest {
     }
 
     @Test
-    fun `the upward and the downward check agree through a source class`() {
-        listOf("kotlin.collections.List", "kotlin.collections.Collection", "kotlin.collections.MutableCollection").forEach { expected ->
-            assertEquals(
-                readOnlyAst.isSubtypeOf(expected, "com.example.Foo"),
-                readOnlyAst.isSubtypeOfUpward(expected, "com.example.Foo"),
-                "$expected for com.example.Foo",
-            )
-        }
-        assertFalse(readOnlyAst.isSubtypeOfUpward("kotlin.collections.List", "com.example.Foo"))
-    }
-
-    @Test
-    fun `the receiver and return type queries follow isSubtypeOf for a Mutable target`() {
+    fun `the receiver and return type queries follow isSupertypeOf for a Mutable target`() {
         val mutable = "kotlin.collections.MutableCollection"
         val java = "java.util.Collection"
 
-        assertTrue(readOnlyAst.isSubtypeOf(mutable, "kotlin.collections.Collection"))
+        assertTrue(readOnlyAst.isSupertypeOf(mutable, "kotlin.collections.Collection"))
         assertEquals(readOnlyAst.callsOnReceiverSubtype(java), readOnlyAst.callsOnReceiverSubtype(mutable))
         assertEquals(readOnlyAst.callsReturningSubtype(java), readOnlyAst.callsReturningSubtype(mutable))
         assertEquals(2, readOnlyAst.callsOnReceiverSubtype(mutable).size)

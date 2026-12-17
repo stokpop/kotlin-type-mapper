@@ -22,42 +22,12 @@ package nl.stokpop.typemapper.model
  * Example: `implementorsOf("java.io.Closeable")` finds every class that closes resources.
  */
 fun TypedAst.implementorsOf(fqName: String): List<DeclarationAst> {
-    val equivalents = typeEquivalents(fqName)
-    val subtypes = equivalents.flatMap { allSubtypesOf(it) }.toSet()
-    return classes().filter { decl ->
-        decl.fqName in subtypes ||
-        (typeHierarchy[decl.fqName] ?: emptyList()).any { it in equivalents }
-    }
+    val accepts = supertypeTest(fqName)
+    return classes().filter { decl -> accepts(decl.fqName) && !typeNamesEquivalent(fqName, decl.fqName) }
 }
 
 /** Alias for [implementorsOf] — finds class declarations whose type is a subtype of [fqName]. */
 fun TypedAst.subtypesOf(fqName: String): List<DeclarationAst> = implementorsOf(fqName)
-
-/**
- * Returns the set of all type FQNs that are (transitively) subtypes of [targetFqn]
- * according to [TypedAst.typeHierarchy].
- * Expands [targetFqn] via Java↔Kotlin equivalence so that e.g. `kotlin.Exception`
- * and `java.lang.Exception` return the same results.
- */
-internal fun TypedAst.allSubtypesOf(targetFqn: String): Set<String> {
-    val children = mutableMapOf<String, MutableSet<String>>()
-    for ((type, supers) in typeHierarchy) {
-        for (sup in supers) {
-            val rawSup = sup.rawTypeName()
-            children.getOrPut(rawSup) { mutableSetOf() }.add(type)
-        }
-    }
-    val seeds = typeEquivalents(targetFqn)
-    val result = mutableSetOf<String>()
-    val queue = ArrayDeque(seeds.flatMap { children[it] ?: emptySet() })
-    while (queue.isNotEmpty()) {
-        val t = queue.removeFirst()
-        if (result.add(t)) {
-            queue.addAll(children[t] ?: emptySet())
-        }
-    }
-    return result
-}
 
 /**
  * Returns true if [fqn] (raw, no generics) has an entry in [TypedAst.typeHierarchy], meaning
@@ -126,7 +96,10 @@ fun TypedAst.implementorsOf(
 }
 
 /**
- * Returns true if [actualFqn] is the same type as, or a transitive subtype of, [expectedFqn].
+ * Returns true if [expectedFqn] is the same type as [actualFqn], or a (transitive) supertype of it: an instance of
+ * [actualFqn] can be used where [expectedFqn] is expected. It walks the supertypes of [actualFqn] upward through
+ * [TypedAst.typeHierarchy], so the cost depends on the number of ancestors of [actualFqn] (typically 3-10), not on the
+ * number of types in the hierarchy.
  *
  * Generics and nullability are stripped before lookup -- this function checks structural
  * inheritance only, not generic instantiation. `List<String>` and `List<Integer>` are treated
@@ -136,53 +109,30 @@ fun TypedAst.implementorsOf(
  * are treated as equivalent. The equivalence check is pairwise: `java.util.List` == `kotlin.collections.MutableList`
  * because MutableList maps directly to java.util.List. However, `kotlin.collections.List` is NOT
  * treated as equivalent to `kotlin.collections.MutableList` even though both map to java.util.List --
- * the check is a direct pair lookup, not transitive through a shared Java name.
+ * the check is a direct pair lookup, not transitive through a shared Java name. A Kotlin Mutable type as
+ * [expectedFqn] accepts the same types as the Java type it maps to (`kotlin.collections.MutableCollection` accepts
+ * what `java.util.Collection` accepts).
  *
  * Transitive lookups use [TypedAst.typeHierarchy]. If the hierarchy is empty or the type is not
  * present, only direct name/equivalence matching is performed and unrelated unknown types return false.
  *
- * `java.lang.Object` / `kotlin.Any` are short-circuited: every type is a subtype, no BFS needed.
+ * `java.lang.Object` / `kotlin.Any` as [expectedFqn] are short-circuited: every type is accepted, no traversal needed.
+ * The type itself counts, as in Java's `expected.isAssignableFrom(actual)`.
  *
  * Examples:
  * ```
- * ast.isSubtypeOf("java.io.Closeable", "java.io.FileInputStream") // true - FileInputStream implements Closeable
- * ast.isSubtypeOf("java.lang.String",  "kotlin.String")           // true - equivalent names
- * ast.isSubtypeOf("java.util.List",    "kotlin.collections.MutableList") // true - direct java.util.List mapping
- * ast.isSubtypeOf("java.util.List<kotlin.String>", "java.util.List<kotlin.Int>") // true - generics erased
- * ast.isSubtypeOf("com.example.Animal", "com.example.Dog?")       // true - nullable marker stripped
- * ast.isSubtypeOf("java.lang.Object",  "com.example.Anything")    // true - short-circuit
- * ast.isSubtypeOf("java.util.List",    "java.util.Set")           // false - unrelated
- * ast.isSubtypeOf("kotlin.collections.List", "kotlin.collections.MutableList") // false - pairwise only
- * ast.isSubtypeOf("com.example.Foo",   "com.example.Bar")         // false - unknown with no hierarchy
+ * ast.isSupertypeOf("java.io.Closeable", "java.io.FileInputStream") // true - FileInputStream implements Closeable
+ * ast.isSupertypeOf("java.lang.String",  "kotlin.String")           // true - equivalent names
+ * ast.isSupertypeOf("java.util.List",    "kotlin.collections.MutableList") // true - direct java.util.List mapping
+ * ast.isSupertypeOf("java.util.List<kotlin.String>", "java.util.List<kotlin.Int>") // true - generics erased
+ * ast.isSupertypeOf("com.example.Animal", "com.example.Dog?")       // true - nullable marker stripped
+ * ast.isSupertypeOf("java.lang.Object",  "com.example.Anything")    // true - short-circuit
+ * ast.isSupertypeOf("java.util.List",    "java.util.Set")           // false - unrelated
+ * ast.isSupertypeOf("kotlin.collections.List", "kotlin.collections.MutableList") // false - pairwise only
+ * ast.isSupertypeOf("com.example.Foo",   "com.example.Bar")         // false - unknown with no hierarchy
  * ```
  */
-fun TypedAst.isSubtypeOf(expectedFqn: String, actualFqn: String): Boolean {
-    val rawExpected = expectedFqn.rawTypeName()
-    // typeNamesEquivalent covers kotlin.Any via KOTLIN_TO_JAVA mapping, so one check suffices.
-    if (typeNamesEquivalent(rawExpected, "java.lang.Object")) {
-        return true
-    }
-    val rawActual = actualFqn.rawTypeName()
-    if (typeAccepts(rawExpected, rawActual)) {
-        return true
-    }
-    val subtypes = allSubtypesOf(rawExpected)
-    return typeEquivalents(rawActual).any { it in subtypes }
-}
-
-/**
- * Returns true if [actualFqn] is the same type as, or a transitive subtype of, [expectedFqn],
- * by walking the **supertypes** of [actualFqn] upward through [TypedAst.typeHierarchy].
- *
- * Same contract as [isSubtypeOf] (generics stripped, nullability stripped, Java/Kotlin equivalence
- * handled). Prefer this variant for per-node rule checking where [expectedFqn] is a fixed framework
- * type and [actualFqn] varies per AST node: ancestry depth is typically 3-10 hops regardless of
- * how many subtypes [expectedFqn] has, so this is O(ancestors) vs O(all subtypes) for [isSubtypeOf].
- *
- * `java.lang.Object` (and its Kotlin equivalent `kotlin.Any`) is short-circuited: every type is a
- * subtype, no traversal needed.
- */
-fun TypedAst.isSubtypeOfUpward(expectedFqn: String, actualFqn: String): Boolean {
+fun TypedAst.isSupertypeOf(expectedFqn: String, actualFqn: String): Boolean {
     val rawExpected = expectedFqn.rawTypeName()
     // typeNamesEquivalent covers kotlin.Any via KOTLIN_TO_JAVA mapping, so one check suffices.
     if (typeNamesEquivalent(rawExpected, "java.lang.Object")) {
@@ -208,6 +158,15 @@ fun TypedAst.isSubtypeOfUpward(expectedFqn: String, actualFqn: String): Boolean 
         }
     }
     return false
+}
+
+/**
+ * [isSupertypeOf] with a fixed [expectedFqn], remembering the answer per actual type. The queries over many call
+ * sites use it: they ask once per distinct type, not once per call.
+ */
+internal fun TypedAst.supertypeTest(expectedFqn: String): (String) -> Boolean {
+    val answers = HashMap<String, Boolean>()
+    return { actualFqn -> answers.getOrPut(actualFqn.rawTypeName()) { isSupertypeOf(expectedFqn, actualFqn) } }
 }
 
 /**

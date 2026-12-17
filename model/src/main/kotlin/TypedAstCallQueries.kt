@@ -42,9 +42,9 @@ fun TypedAst.callsMatchingPolymorphic(sig: String): List<CallSiteAst> {
     val targetReceiver = parsed.receiverType
         ?: return callsMatching(sig)   // no receiver constraint — same as callsMatching
 
-    val subtypes = allSubtypesOf(targetReceiver)
-    // typeAccepts compares raw names, so it must not widen a signature that names type arguments (Box<kotlin.String>).
+    // isSupertypeOf compares raw names, so it must not widen a signature that names type arguments (Box<kotlin.String>).
     val targetHasNoTypeArguments = '<' !in targetReceiver
+    val accepts = supertypeTest(targetReceiver)
 
     return calls().filter { call ->
         if (call.matchesSig(sig)) return@filter true
@@ -53,7 +53,7 @@ fun TypedAst.callsMatchingPolymorphic(sig: String): List<CallSiteAst> {
             call.dispatchReceiverType?.fqName,
             call.extensionReceiverType?.fqName,
         )
-        val receiverIsSubtype = actualReceivers.any { it in subtypes || (targetHasNoTypeArguments && typeAccepts(targetReceiver, it)) }
+        val receiverIsSubtype = targetHasNoTypeArguments && actualReceivers.any(accepts)
         if (!receiverIsSubtype) return@filter false
 
         if (parsed.methodName != "_") {
@@ -94,17 +94,14 @@ fun TypedAst.callsOnReceiver(fqn: String): List<CallSiteAst> {
 
 /**
  * Returns all call sites where the dispatch or extension receiver type is [fqn] or a subtype of
- * [fqn] according to [TypedAst.typeHierarchy]. Uses [isSubtypeOf] for equivalence and hierarchy.
- * The subtype set is precomputed once per call to avoid O(calls * hierarchy) overhead.
+ * [fqn] according to [TypedAst.typeHierarchy]. Uses [isSupertypeOf] for equivalence and hierarchy.
+ * The answer is remembered per distinct type, so the cost does not grow with the number of calls.
  */
 fun TypedAst.callsOnReceiverSubtype(fqn: String): List<CallSiteAst> {
     val rawFqn = fqn.rawTypeName()
-    val subtypes = allSubtypesOf(rawFqn)
+    val accepts = supertypeTest(rawFqn)
     return calls().filter { call ->
-        listOfNotNull(call.dispatchReceiverType, call.extensionReceiverType).any { recv ->
-            val rawRecv = recv.fqName.rawTypeName()
-            typeAccepts(rawFqn, rawRecv) || typeEquivalents(rawRecv).any { it in subtypes }
-        }
+        listOfNotNull(call.dispatchReceiverType, call.extensionReceiverType).any { accepts(it.fqName) }
     }
 }
 
@@ -119,16 +116,13 @@ fun TypedAst.callsReturning(fqn: String): List<CallSiteAst> {
 
 /**
  * Returns all call sites whose return type is [fqn] or a subtype of [fqn]
- * according to [TypedAst.typeHierarchy]. Uses [isSubtypeOf] for equivalence and hierarchy.
- * The subtype set is precomputed once per call to avoid O(calls * hierarchy) overhead.
+ * according to [TypedAst.typeHierarchy]. Uses [isSupertypeOf] for equivalence and hierarchy.
+ * The answer is remembered per distinct type, so the cost does not grow with the number of calls.
  */
 fun TypedAst.callsReturningSubtype(fqn: String): List<CallSiteAst> {
     val rawFqn = fqn.rawTypeName()
-    val subtypes = allSubtypesOf(rawFqn)
-    return calls().filter { call ->
-        val rawReturn = call.returnType.fqName.rawTypeName()
-        typeAccepts(rawFqn, rawReturn) || typeEquivalents(rawReturn).any { it in subtypes }
-    }
+    val accepts = supertypeTest(rawFqn)
+    return calls().filter { call -> accepts(call.returnType.fqName) }
 }
 
 /**
@@ -180,14 +174,14 @@ fun TypedAst.constructorCallsOf(fqn: String): List<CallSiteAst> {
 /**
  * Returns all call sites that are constructor invocations of [fqn] or any of its subtypes
  * according to [TypedAst.typeHierarchy].
- * The subtype set is precomputed once per call to avoid O(calls * hierarchy) overhead.
+ * The answer is remembered per distinct type, so the cost does not grow with the number of calls.
  */
 fun TypedAst.constructorCallsOfSubtype(fqn: String): List<CallSiteAst> {
     val rawFqn = fqn.rawTypeName()
-    val subtypes = allSubtypesOf(rawFqn)
+    val accepts = supertypeTest(rawFqn)
     return calls().filter { call ->
-        val constructed = call.constructorClassFqn()?.rawTypeName() ?: return@filter false
-        typeAccepts(rawFqn, constructed) || typeEquivalents(constructed).any { it in subtypes }
+        val constructed = call.constructorClassFqn() ?: return@filter false
+        accepts(constructed)
     }
 }
 
