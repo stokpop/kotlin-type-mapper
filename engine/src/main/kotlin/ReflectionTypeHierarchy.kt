@@ -70,7 +70,9 @@ fun buildTypeHierarchy(seedTypes: Set<String>, classLoader: ClassLoader): Map<St
     val result = mutableMapOf<String, MutableList<String>>()
     forEachReachableClass(seedTypes, classLoader) { kotlinFqn, clazz ->
         val supertypes = supertypeNames(clazz)
-        if (supertypes.isNotEmpty()) result[kotlinFqn] = supertypes.toMutableList()
+        if (supertypes.isNotEmpty()) {
+            result[kotlinFqn] = supertypes.toMutableList()
+        }
     }
     return result
 }
@@ -123,7 +125,9 @@ fun buildTypeAnnotations(
     val result = mutableMapOf<String, List<String>>()
     forEachReachableClass(seedTypes, classLoader) { kotlinFqn, clazz ->
         val annotations = readClassAnnotations(clazz, classLoader).filter(include)
-        if (annotations.isNotEmpty()) result[kotlinFqn] = annotations
+        if (annotations.isNotEmpty()) {
+            result[kotlinFqn] = annotations
+        }
     }
     return result
 }
@@ -162,10 +166,16 @@ fun mergeSourceAnnotations(
 ): Map<String, List<String>> {
     val result = reflected.toMutableMap()
     for (decl in sourceDeclarations) {
-        if (!decl.isClassLike()) continue
+        if (!decl.isClassLike()) {
+            continue
+        }
         val key = rawTypeName(decl.fqName)
         val fromSource = decl.annotations.map { it.fqName }.filter(include).distinct()
-        if (fromSource.isEmpty()) result.remove(key) else result[key] = fromSource
+        if (fromSource.isEmpty()) {
+            result.remove(key)
+        } else {
+            result[key] = fromSource
+        }
     }
     return result
 }
