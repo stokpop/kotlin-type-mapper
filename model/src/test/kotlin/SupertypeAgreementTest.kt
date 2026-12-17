@@ -14,13 +14,18 @@
  * limitations under the License.
  */
 import nl.stokpop.typemapper.model.CallSiteAst
+import nl.stokpop.typemapper.model.DeclarationAst
+import nl.stokpop.typemapper.model.DeclarationKind
 import nl.stokpop.typemapper.model.FileAst
 import nl.stokpop.typemapper.model.TypeAst
 import nl.stokpop.typemapper.model.TypedAst
 import nl.stokpop.typemapper.model.callsMatchingPolymorphic
 import nl.stokpop.typemapper.model.callsOnReceiverSubtype
 import nl.stokpop.typemapper.model.callsReturningSubtype
+import nl.stokpop.typemapper.model.constructorCallsOfSubtype
+import nl.stokpop.typemapper.model.implementorsOf
 import nl.stokpop.typemapper.model.isSupertypeOf
+import nl.stokpop.typemapper.model.typeNamesEquivalent
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -67,9 +72,20 @@ class SupertypeAgreementTest {
         column = 1,
     )
 
+    private fun constructorCall(type: String) = call(type).copy(calleeFqName = "$type.<init>")
+
+    private fun declaration(fqn: String) = DeclarationAst(
+        kind = DeclarationKind.CLASS,
+        name = fqn.substringAfterLast('.'),
+        fqName = fqn,
+        containingDeclaration = fqn.substringBeforeLast('.'),
+        line = 1,
+        column = 1,
+    )
+
     private val ast = TypedAst(
         sourceRoot = "",
-        files = listOf(FileAst("Use.kt", "com.example", declarations = emptyList(), calls = names.map { call(it) })),
+        files = listOf(FileAst("Use.kt", "com.example", declarations = names.map { declaration(it) }, calls = names.map { call(it) } + names.map { constructorCall(it) })),
         typeHierarchy = hierarchy,
     )
 
@@ -80,7 +96,7 @@ class SupertypeAgreementTest {
         names.forEach { expected ->
             assertEquals(
                 expectedReceivers(expected),
-                ast.callsOnReceiverSubtype(expected).map { it.dispatchReceiverType!!.fqName },
+                ast.callsOnReceiverSubtype(expected).filter { it.calleeFqName.endsWith(".size") }.map { it.dispatchReceiverType!!.fqName },
                 "receivers of $expected",
             )
         }
@@ -91,7 +107,7 @@ class SupertypeAgreementTest {
         names.forEach { expected ->
             assertEquals(
                 expectedReceivers(expected),
-                ast.callsReturningSubtype(expected).map { it.returnType.fqName },
+                ast.callsReturningSubtype(expected).filter { it.calleeFqName.endsWith(".size") }.map { it.returnType.fqName },
                 "return types of $expected",
             )
         }
@@ -102,15 +118,39 @@ class SupertypeAgreementTest {
         names.forEach { expected ->
             assertEquals(
                 expectedReceivers(expected),
-                ast.callsMatchingPolymorphic("$expected#size()").map { it.dispatchReceiverType!!.fqName },
+                ast.callsMatchingPolymorphic("$expected#size()").filter { it.calleeFqName.endsWith(".size") }.map { it.dispatchReceiverType!!.fqName },
                 "polymorphic $expected#size()",
             )
         }
     }
 
     @Test
+    fun `constructorCallsOfSubtype finds the constructed classes that the type check accepts`() {
+        names.forEach { expected ->
+            assertEquals(
+                expectedReceivers(expected),
+                ast.constructorCallsOfSubtype(expected).map { it.calleeFqName.removeSuffix(".<init>") },
+                "constructed classes of $expected",
+            )
+        }
+    }
+
+    @Test
+    fun `implementorsOf finds the proper subtypes that the type check accepts, not the queried type itself`() {
+        names.forEach { expected ->
+            assertEquals(
+                names.filter { ast.isSupertypeOf(expected, it) && !typeNamesEquivalent(expected, it) },
+                ast.implementorsOf(expected).map { it.fqName },
+                "implementors of $expected",
+            )
+        }
+        assertEquals(listOf("com.example.Dog"), ast.implementorsOf("com.example.Animal").map { it.fqName })
+        assertTrue(ast.implementorsOf("java.util.List").any { it.fqName == "com.example.Bar" })
+    }
+
+    @Test
     fun `a Java collection name accepts a class that extends the Mutable type`() {
         assertTrue(ast.isSupertypeOf("java.util.List", "com.example.Bar"))
-        assertTrue(ast.callsOnReceiverSubtype("java.util.List").any { it.dispatchReceiverType!!.fqName == "com.example.Bar" })
+        assertTrue(ast.callsOnReceiverSubtype("java.util.List").filter { it.calleeFqName.endsWith(".size") }.any { it.dispatchReceiverType!!.fqName == "com.example.Bar" })
     }
 }
