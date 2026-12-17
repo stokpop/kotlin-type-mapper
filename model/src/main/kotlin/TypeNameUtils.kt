@@ -53,6 +53,17 @@ internal val JAVA_TO_KOTLIN: Map<String, String> = mapOf(
     "java.util.Set"          to "kotlin.collections.Set",
     "java.util.Map"          to "kotlin.collections.Map",
     "java.util.Map\$Entry"   to "kotlin.collections.Map.Entry",
+    // Java primitives, as written in a Java style signature such as `Integer#toString(int)`. The AST records
+    // them as the Kotlin types. The boxed types are not mapped: a Java Integer is recorded as kotlin.Int as well,
+    // so java.lang.Integer would be equivalent to int, which is wider than in Java. Write kotlin.Int for that.
+    "int"     to "kotlin.Int",
+    "long"    to "kotlin.Long",
+    "short"   to "kotlin.Short",
+    "byte"    to "kotlin.Byte",
+    "char"    to "kotlin.Char",
+    "boolean" to "kotlin.Boolean",
+    "float"   to "kotlin.Float",
+    "double"  to "kotlin.Double",
 )
 
 /**
