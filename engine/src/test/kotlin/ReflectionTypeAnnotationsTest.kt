@@ -186,6 +186,35 @@ class ReflectionTypeAnnotationsTest {
     }
 
     @Test
+    fun `the source decides for a class it declares, an older compiled copy does not add annotations`(@TempDir tempDir: File) {
+        val classes = compile(
+            tempDir, runtimeAnnotation,
+            "com/example/Parser.java" to "package com.example;\n@p.ThreadSafe\npublic class Parser {}\n",
+            "com/example/Reader.java" to "package com.example;\n@p.ThreadSafe\npublic class Reader {}\n",
+        )
+
+        val ast = analyzeKotlinSources(
+            mapOf(
+                "Own.kt" to """
+                    package com.example
+
+                    @Retention(AnnotationRetention.BINARY)
+                    annotation class Marker
+
+                    class Parser
+
+                    @Marker
+                    class Reader
+                """.trimIndent(),
+            ),
+            extraClasspath = listOf(classes),
+        )
+
+        assertFalse("com.example.Parser" in ast.typeAnnotations, "the annotation was removed from the source")
+        assertEquals(listOf("com.example.Marker"), ast.typeAnnotations["com.example.Reader"], "the source annotations replace the compiled ones")
+    }
+
+    @Test
     fun `an annotation whose class is missing from the classpath is not listed`() {
         val ast = analyzeKotlinSources(
             mapOf("Own.kt" to "package com.example\n\n@net.jcip.annotations.ThreadSafe\nclass Parser\n"),

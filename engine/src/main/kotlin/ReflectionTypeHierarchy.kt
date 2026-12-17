@@ -150,9 +150,10 @@ private fun readClassAnnotations(clazz: Class<*>, classLoader: ClassLoader): Lis
 }
 
 /**
- * Adds the annotations that the analysed sources declare on their own classes to [reflected]. The compiler sees every
- * annotation in the source, so this includes `CLASS` retention, which reflection cannot see. Annotations are listed
- * once, those found by reflection first. The same filter [include] applies.
+ * Puts the annotations that the analysed sources declare on their own classes in [reflected]. The source decides for a
+ * class it declares: the compiler sees every annotation in the source, `CLASS` retention included, and an older
+ * compiled copy of the class on the classpath must not add annotations the source no longer has. The same filter
+ * [include] applies; a class whose source has no annotation that passes it loses its reflected entry.
  */
 fun mergeSourceAnnotations(
     reflected: Map<String, List<String>>,
@@ -162,10 +163,9 @@ fun mergeSourceAnnotations(
     val result = reflected.toMutableMap()
     for (decl in sourceDeclarations) {
         if (!decl.isClassLike()) continue
-        val fromSource = decl.annotations.map { it.fqName }.filter(include)
-        if (fromSource.isEmpty()) continue
         val key = rawTypeName(decl.fqName)
-        result[key] = ((result[key] ?: emptyList()) + fromSource).distinct()
+        val fromSource = decl.annotations.map { it.fqName }.filter(include).distinct()
+        if (fromSource.isEmpty()) result.remove(key) else result[key] = fromSource
     }
     return result
 }

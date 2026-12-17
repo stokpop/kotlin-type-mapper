@@ -95,8 +95,9 @@ For classes from jars the annotations are read from the class files with the ASM
 `javax.annotation.concurrent.ThreadSafe` of JSR-305. The annotation classes are not loaded, so an annotation whose class is
 missing is listed by name. The order is the visible annotations first, then the invisible ones.
 
-Classes in the analysed sources also get the annotations the source declares on them (`mergeSourceAnnotations`), because
-those classes are often not compiled yet. An annotation whose class is not on the classpath is dropped by the compiler and
+Classes in the analysed sources get the annotations the source declares on them (`mergeSourceAnnotations`), because
+those classes are often not compiled yet. For such a class the source decides: an older compiled copy on the classpath
+does not add annotations that the source no longer has. An annotation whose class is not on the classpath is dropped by the compiler and
 is not listed there.
 
 ## 4. Analysis engine
