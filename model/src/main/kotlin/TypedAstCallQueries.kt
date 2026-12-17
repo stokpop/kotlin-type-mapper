@@ -43,7 +43,6 @@ fun TypedAst.callsMatchingPolymorphic(sig: String): List<CallSiteAst> {
         ?: return callsMatching(sig)   // no receiver constraint — same as callsMatching
 
     val subtypes = allSubtypesOf(targetReceiver)
-    val targetEquivalents = typeEquivalents(targetReceiver)
 
     return calls().filter { call ->
         if (call.matchesSig(sig)) return@filter true
@@ -52,7 +51,7 @@ fun TypedAst.callsMatchingPolymorphic(sig: String): List<CallSiteAst> {
             call.dispatchReceiverType?.fqName,
             call.extensionReceiverType?.fqName,
         )
-        val receiverIsSubtype = actualReceivers.any { it in subtypes || typeEquivalents(it).any { e -> e in targetEquivalents } }
+        val receiverIsSubtype = actualReceivers.any { it in subtypes || typeAccepts(targetReceiver, it) }
         if (!receiverIsSubtype) return@filter false
 
         if (parsed.methodName != "_") {
@@ -102,7 +101,7 @@ fun TypedAst.callsOnReceiverSubtype(fqn: String): List<CallSiteAst> {
     return calls().filter { call ->
         listOfNotNull(call.dispatchReceiverType, call.extensionReceiverType).any { recv ->
             val rawRecv = recv.fqName.rawTypeName()
-            typeNamesEquivalent(rawFqn, rawRecv) || typeEquivalents(rawRecv).any { it in subtypes }
+            typeAccepts(rawFqn, rawRecv) || typeEquivalents(rawRecv).any { it in subtypes }
         }
     }
 }
@@ -126,7 +125,7 @@ fun TypedAst.callsReturningSubtype(fqn: String): List<CallSiteAst> {
     val subtypes = allSubtypesOf(rawFqn)
     return calls().filter { call ->
         val rawReturn = call.returnType.fqName.rawTypeName()
-        typeNamesEquivalent(rawFqn, rawReturn) || typeEquivalents(rawReturn).any { it in subtypes }
+        typeAccepts(rawFqn, rawReturn) || typeEquivalents(rawReturn).any { it in subtypes }
     }
 }
 
@@ -186,7 +185,7 @@ fun TypedAst.constructorCallsOfSubtype(fqn: String): List<CallSiteAst> {
     val subtypes = allSubtypesOf(rawFqn)
     return calls().filter { call ->
         val constructed = call.constructorClassFqn()?.rawTypeName() ?: return@filter false
-        typeNamesEquivalent(rawFqn, constructed) || typeEquivalents(constructed).any { it in subtypes }
+        typeAccepts(rawFqn, constructed) || typeEquivalents(constructed).any { it in subtypes }
     }
 }
 

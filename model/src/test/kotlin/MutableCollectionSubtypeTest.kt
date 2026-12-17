@@ -19,6 +19,7 @@ import nl.stokpop.typemapper.model.TypeAst
 import nl.stokpop.typemapper.model.TypedAst
 import nl.stokpop.typemapper.model.callsMatchingPolymorphic
 import nl.stokpop.typemapper.model.callsOnReceiverSubtype
+import nl.stokpop.typemapper.model.callsReturningSubtype
 import nl.stokpop.typemapper.model.isSubtypeOf
 import nl.stokpop.typemapper.model.isSubtypeOfUpward
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -155,6 +156,63 @@ class MutableCollectionSubtypeTest {
         assertEquals(
             listOf("java.util.ArrayList.add", "kotlin.collections.MutableList.add"),
             ast.callsMatchingPolymorphic("kotlin.collections.MutableList#add(_)").map { it.calleeFqName }.sorted(),
+        )
+    }
+
+    // ── the read-only types keep their contract in every query ────────────────
+
+    private fun returning(callee: String, receiver: String, returnType: String) = call(callee, receiver).copy(returnType = typeOf(returnType))
+
+    private val readOnlyAst = TypedAst(
+        sourceRoot = "",
+        files = listOf(
+            FileAst(
+                relativePath = "Use.kt",
+                packageFqName = "com.example",
+                declarations = emptyList(),
+                calls = listOf(
+                    returning("kotlin.collections.Collection.size", "kotlin.collections.Collection", "kotlin.collections.Collection"),
+                    returning("kotlin.collections.MutableList.size", "kotlin.collections.MutableList", "kotlin.collections.MutableList"),
+                ),
+            ),
+        ),
+        typeHierarchy = hierarchy + mapOf("com.example.Foo" to listOf("kotlin.collections.MutableList")),
+    )
+
+    @Test
+    fun `a read-only signature does not match a Mutable receiver in the polymorphic query`() {
+        assertEquals(emptyList<String>(), readOnlyAst.callsMatchingPolymorphic("kotlin.collections.List#size()").map { it.calleeFqName })
+        assertEquals(
+            listOf("kotlin.collections.MutableList.size"),
+            readOnlyAst.callsMatchingPolymorphic("java.util.List#size()").map { it.calleeFqName },
+        )
+    }
+
+    @Test
+    fun `the upward and the downward check agree through a source class`() {
+        listOf("kotlin.collections.List", "kotlin.collections.Collection", "kotlin.collections.MutableCollection").forEach { expected ->
+            assertEquals(
+                readOnlyAst.isSubtypeOf(expected, "com.example.Foo"),
+                readOnlyAst.isSubtypeOfUpward(expected, "com.example.Foo"),
+                "$expected for com.example.Foo",
+            )
+        }
+        assertFalse(readOnlyAst.isSubtypeOfUpward("kotlin.collections.List", "com.example.Foo"))
+    }
+
+    @Test
+    fun `the receiver and return type queries follow isSubtypeOf for a Mutable target`() {
+        val mutable = "kotlin.collections.MutableCollection"
+        val java = "java.util.Collection"
+
+        assertTrue(readOnlyAst.isSubtypeOf(mutable, "kotlin.collections.Collection"))
+        assertEquals(readOnlyAst.callsOnReceiverSubtype(java), readOnlyAst.callsOnReceiverSubtype(mutable))
+        assertEquals(readOnlyAst.callsReturningSubtype(java), readOnlyAst.callsReturningSubtype(mutable))
+        assertEquals(2, readOnlyAst.callsOnReceiverSubtype(mutable).size)
+        assertEquals(
+            listOf("kotlin.collections.MutableList.size"),
+            readOnlyAst.callsOnReceiverSubtype("kotlin.collections.MutableList").map { it.calleeFqName },
+            "a Mutable target still does not match a different read-only receiver",
         )
     }
 }
