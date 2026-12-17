@@ -336,6 +336,7 @@ Not yet verified: running inside a real IDE or application server. A host that p
   "generatedBy": "kotlin-type-mapper",
   "sourceRoot": "/absolute/path/to/src/main/kotlin",
   "typeHierarchy": { "kotlin.collections.List": ["kotlin.collections.Collection", "kotlin.Any"] },
+  "typeAnnotations": { "com.example.Parser": ["net.jcip.annotations.ThreadSafe"] },
   "files": [
     {
       "relativePath": "Example.kt",

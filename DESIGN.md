@@ -83,6 +83,23 @@ used as a map key:
 Without stripping `?`, `typeHierarchy["kotlin.collections.List?"]` would be `null` and BFS
 would find no supertypes for nullable types.
 
+### Annotations of referenced classes (`typeAnnotations`)
+
+The same seeds and the same walk over superclasses and interfaces also produce `typeAnnotations`: class FQN to
+the FQNs of its annotations, so a rule can ask whether the class behind a type is annotated, for example with
+`@ThreadSafe`. Only classes with an annotation get an entry. `kotlin.Metadata` and meta-annotations
+(`java.lang.annotation.*`, `kotlin.annotation.*`) and `jdk.internal.*` are left out, because they say nothing about a class.
+
+For classes from jars the annotations are read from the class files with the ASM reader that the Kotlin compiler bundles
+(`org.jetbrains.org.objectweb.asm`), not by reflection, because reflection does not see `CLASS` retention, for example
+`javax.annotation.concurrent.ThreadSafe` of JSR-305. The annotation classes are not loaded, so an annotation whose class is
+missing is listed by name. The order is the visible annotations first, then the invisible ones.
+
+Classes in the analysed sources get the annotations the source declares on them (`mergeSourceAnnotations`), because
+those classes are often not compiled yet. For such a class the source decides: an older compiled copy on the classpath
+does not add annotations that the source no longer has. An annotation whose class is not on the classpath is dropped by the compiler and
+is not listed there.
+
 ## 4. Analysis engine
 
 ### K1 analysis API

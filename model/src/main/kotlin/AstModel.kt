@@ -246,6 +246,13 @@ data class TypedAst(
      *  Key: raw type FQN (no generics). Value: list of direct supertype FQNs.
      *  Kotlin-mapped names are used (e.g. kotlin.Any, kotlin.collections.List). */
     val typeHierarchy: Map<String, List<String>> = emptyMap(),
+
+    /** Annotations of the classes that [typeHierarchy] covers, read at analysis time.
+     *  Key: raw type FQN. Value: annotation FQNs. Only classes with an annotation get an entry.
+     *  For classes from jars they come from the class file, so `CLASS` retention is included (e.g. JSR-305 `ThreadSafe`);
+     *  classes in the analysed sources get the annotations their source declares.
+     *  Annotations that say nothing about a class (`kotlin.Metadata`, meta-annotations) are left out. */
+    val typeAnnotations: Map<String, List<String>> = emptyMap(),
 ) {
     /**
      * Returns true when this AST was produced from files on disk (i.e. [sourceRoot] is
