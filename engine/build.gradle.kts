@@ -11,13 +11,25 @@ plugins {
 dependencies {
     implementation(kotlin("stdlib"))
     api(project(":model"))
-    implementation("org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.10")
-    implementation("org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:2.4.10")
-    implementation("org.jetbrains.kotlin:kotlin-reflect:2.4.10")
+    implementation("org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.21")
+    implementation("org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:2.4.21")
+    implementation("org.jetbrains.kotlin:kotlin-reflect:2.4.21")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 
     testImplementation("org.junit.jupiter:junit-jupiter:6.1.3")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+kotlin {
+    compilerOptions {
+        // The K1 analysis API is opt-in since Kotlin 2.4.20.
+        optIn.addAll(
+            "org.jetbrains.kotlin.K1Deprecation",
+            "org.jetbrains.kotlin.CoreEnvironmentDeprecation",
+            "org.jetbrains.kotlin.config.MessageCollectorAccess",
+            "org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi",
+        )
+    }
 }
 
 tasks.test {

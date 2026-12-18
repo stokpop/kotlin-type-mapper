@@ -22,6 +22,8 @@ import java.security.MessageDigest
 import org.jetbrains.kotlin.K1Deprecation
 import org.jetbrains.kotlin.analyzer.AnalysisResult
 import org.jetbrains.kotlin.cli.common.CLIConfigurationKeys
+import org.jetbrains.kotlin.cli.FrontendConfigurationKeys
+import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
 import org.jetbrains.kotlin.cli.common.messages.MessageCollector
 import org.jetbrains.kotlin.cli.jvm.compiler.CliBindingTrace
 import org.jetbrains.kotlin.cli.jvm.compiler.EnvironmentConfigFiles
@@ -150,7 +152,10 @@ private fun analyzeNamedSources(
     configuration.configureJdkClasspathRoots()
     // Where the compiler finds its own extension descriptors. Without it, it looks in the jar its classes come from,
     // which is not a jar root when the engine is loaded in place from the entries of another jar.
-    if (pluginRoot != null) configuration.put(CLIConfigurationKeys.INTELLIJ_PLUGIN_ROOT, pluginRoot.path)
+    // Since Kotlin 2.4.20 the environment reads its compiler extensions from this storage; the compiler's own pipeline
+    // fills it with the plugins of a build. The analysis uses no compiler plugin, so it is empty. The descriptors that
+    // CLIConfigurationKeys.INTELLIJ_PLUGIN_ROOT pointed to (Kotlin 2.4.10) are not read any more, so pluginRoot is unused.
+    configuration.put(FrontendConfigurationKeys.EXTENSIONS_STORAGE, CompilerPluginRegistrar.ExtensionStorage())
 
     // The standard library that the analysed code sees. Without an explicit root it is the jar this engine runs
     // from, which for the shaded engine jar would expose every bundled compiler class to the analysed project.

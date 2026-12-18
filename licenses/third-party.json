@@ -1,5 +1,5 @@
 {
-  "reviewedAgainstKotlin": "2.4.10",
+  "reviewedAgainstKotlin": "2.4.21",
   "about": "Third-party code that the Kotlin compiler jars bundle (often relocated under org/jetbrains/kotlin/) and that ends up in the engine jar. The jars carry no version metadata for these libraries, so no versions are recorded. Apache-2.0 components are covered by the project LICENSE. Sources of the licence texts: the Kotlin repository (license/README.md and license/third_party at the reviewed tag) and the upstream repositories.",
   "components": [
     {
@@ -116,7 +116,7 @@
     {
       "name": "Kotlin standard library, parts derived from GWT",
       "license": "Apache-2.0",
-      "url": "https://github.com/JetBrains/kotlin/blob/v2.4.10/license/README.md",
+      "url": "https://github.com/JetBrains/kotlin/blob/v2.4.21/license/README.md",
       "packages": [
         "kotlin/collections/"
       ]
@@ -124,7 +124,7 @@
     {
       "name": "Boost special math functions (derived code in the Kotlin standard library)",
       "license": "BSL-1.0",
-      "url": "https://github.com/JetBrains/kotlin/blob/v2.4.10/license/README.md",
+      "url": "https://github.com/JetBrains/kotlin/blob/v2.4.21/license/README.md",
       "packages": [
         "kotlin/math/MathKt.class",
         "kotlin/math/MathKt__MathJVMKt"
