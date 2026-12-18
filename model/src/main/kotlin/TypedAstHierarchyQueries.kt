@@ -224,9 +224,12 @@ internal fun typeAccepts(rawExpected: String, rawActual: String): Boolean =
 /**
  * Returns [fqn] plus its Java↔Kotlin equivalent name(s), if any. A Kotlin Mutable type (`MutableCollection`) gets
  * the same equivalents as the Java type it maps to (`java.util.Collection`), because the hierarchy data names
- * the Java collection types with the read-only Kotlin names.
+ * the Java collection types with the read-only Kotlin names. A nested class gets its dotted (`p.Outer.Inner`) and its
+ * binary (`p.Outer$Inner`) name, because the AST uses the first and reflection the second, and a hierarchy can be keyed
+ * by either.
  */
 internal fun typeEquivalents(fqn: String): Set<String> {
     val java = KOTLIN_TO_JAVA[fqn]
-    return setOfNotNull(fqn, java, JAVA_TO_KOTLIN[fqn], java?.let { JAVA_TO_KOTLIN[it] })
+    val dotted = fqn.replace('$', '.')
+    return setOfNotNull(fqn, java, JAVA_TO_KOTLIN[fqn], java?.let { JAVA_TO_KOTLIN[it] }, dotted, kotlinToJavaName(dotted))
 }
