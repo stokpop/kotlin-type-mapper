@@ -35,6 +35,10 @@ fun main(args: Array<String>) {
                 TypeAnnotationsCommand(),
                 HasAnnotationCommand(),
                 IsSupertypeOfCommand(),
+                TypesAnnotatedWithCommand(),
+                SupertypesOfCommand(),
+                SubtypesOfCommand(),
+                AnnotatedTypesCommand(),
             )
         )
         .main(args)

@@ -18,6 +18,7 @@ package nl.stokpop.typemapper.cli
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.ProgramResult
+import com.github.ajalt.clikt.core.UsageError
 import com.github.ajalt.clikt.core.obj
 import com.github.ajalt.clikt.core.requireObject
 import com.github.ajalt.clikt.parameters.arguments.argument
@@ -33,6 +34,7 @@ import nl.stokpop.typemapper.model.TypedAstJson
 import nl.stokpop.typemapper.model.callsMatchingLocated
 import nl.stokpop.typemapper.model.callsMatchingPolymorphicLocated
 import nl.stokpop.typemapper.model.callsWithTypeArgument
+import nl.stokpop.typemapper.model.classes
 import nl.stokpop.typemapper.model.declarationsAnnotatedWith
 import nl.stokpop.typemapper.model.declarationsWithTypeArgument
 import nl.stokpop.typemapper.model.dispatchReceiverIsNullable
@@ -40,12 +42,15 @@ import nl.stokpop.typemapper.model.expandAlias
 import nl.stokpop.typemapper.model.extensionReceiverIsNullable
 import nl.stokpop.typemapper.model.implementorsOf
 import nl.stokpop.typemapper.model.isSupertypeOf
+import nl.stokpop.typemapper.model.knownSubtypesOf
+import nl.stokpop.typemapper.model.supertypesOf
 import nl.stokpop.typemapper.model.resolveTypeAlias
 import nl.stokpop.typemapper.model.returnTypeIsNullable
 import nl.stokpop.typemapper.model.typeAliasChainOf
 import nl.stokpop.typemapper.model.typeAnnotationsOf
 import nl.stokpop.typemapper.model.typeHasAnyAnnotation
 import nl.stokpop.typemapper.model.typeOrSupertypeHasAnyAnnotation
+import nl.stokpop.typemapper.model.typesWithAnyAnnotation
 import java.io.File
 
 class QueryCommand : CliktCommand("query") {
@@ -299,5 +304,75 @@ class IsSupertypeOfCommand : CliktCommand("is-supertype-of") {
         if (!found) {
             throw ProgramResult(1)
         }
+    }
+}
+
+private fun CliktCommand.scopeOption() = option(
+    "--scope",
+    help = "Which classes to cover: all (default) the classes the analysis knows, or sources, only the classes of the analysed sources",
+).enum<Scope>(ignoreCase = true).default(Scope.ALL)
+
+class TypesAnnotatedWithCommand : CliktCommand("types-annotated-with") {
+    override fun help(context: Context) =
+        "List the classes that carry one of the ANNOTATION_FQNs or presets, one per line, sorted."
+
+    val ast by requireObject<TypedAst>()
+    val annotations by argument("ANNOTATION_FQN").multiple()
+    val immutable by option("--immutable", help = "Add the Immutable annotations of Error Prone, JSR-305 and JCIP").flag()
+    val threadSafe by option("--thread-safe", help = "Add the ThreadSafe and Immutable annotations of Error Prone, JSR-305 and JCIP").flag()
+    val includeSubtypes by option(
+        "--include-subtypes",
+        help = "Also list the classes that have an annotated supertype (subclasses and implementations)",
+    ).flag()
+    val scope by scopeOption()
+
+    override fun run() {
+        val wanted = annotations.toMutableList()
+        if (immutable) {
+            wanted.addAll(AnnotationPresets.IMMUTABLE)
+        }
+        if (threadSafe) {
+            wanted.addAll(AnnotationPresets.THREAD_SAFE)
+        }
+        if (wanted.isEmpty()) {
+            throw UsageError("give at least one ANNOTATION_FQN, --immutable or --thread-safe")
+        }
+        ast.typesWithAnyAnnotation(wanted.distinct(), includeSubtypes, scope == Scope.SOURCES).forEach { echo(it) }
+    }
+}
+
+class SupertypesOfCommand : CliktCommand("supertypes-of") {
+    override fun help(context: Context) =
+        "List all supertypes of TYPE_FQN (superclasses and interfaces, transitively), nearest first, one per line."
+
+    val ast by requireObject<TypedAst>()
+    val fqn by argument("TYPE_FQN")
+
+    override fun run() = ast.supertypesOf(fqn).forEach { echo(it) }
+}
+
+class SubtypesOfCommand : CliktCommand("subtypes-of") {
+    override fun help(context: Context) =
+        "List all known subtypes of TYPE_FQN, also classes from jars, one per line, sorted. 'implementors' lists declarations in the sources."
+
+    val ast by requireObject<TypedAst>()
+    val fqn by argument("TYPE_FQN")
+    val scope by scopeOption()
+
+    override fun run() = ast.knownSubtypesOf(fqn, scope == Scope.SOURCES).forEach { echo(it) }
+}
+
+class AnnotatedTypesCommand : CliktCommand("annotated-types") {
+    override fun help(context: Context) =
+        "List every class that has annotations, with its annotations, one class per line, sorted."
+
+    val ast by requireObject<TypedAst>()
+    val scope by scopeOption()
+
+    override fun run() {
+        val sourceClasses = ast.classes().map { it.fqName }.toSet()
+        ast.typeAnnotations.toSortedMap()
+            .filter { (type, _) -> scope == Scope.ALL || type in sourceClasses }
+            .forEach { (type, annotations) -> echo("$type: ${annotations.joinToString(", ")}") }
     }
 }

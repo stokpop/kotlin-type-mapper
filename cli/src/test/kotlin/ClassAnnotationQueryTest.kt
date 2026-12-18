@@ -14,46 +14,28 @@
  * limitations under the License.
  */
 import nl.stokpop.typemapper.model.TypedAst
-import nl.stokpop.typemapper.model.TypedAstJson
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.fail
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
-import java.util.concurrent.TimeUnit
 
 /** The queries on the annotations of a class and on the supertype check, run through the built shaded jar. Issue 56. */
 class ClassAnnotationQueryTest {
 
-    private class Result(val exitCode: Int, val output: List<String>)
+    private val ast = TypedAst(
+        sourceRoot = "",
+        files = emptyList(),
+        typeHierarchy = mapOf(
+            "com.example.Child" to listOf("com.example.Parser"),
+            "com.example.Parser" to listOf("kotlin.Any", "com.example.Contract"),
+        ),
+        typeAnnotations = mapOf(
+            "com.example.Parser" to listOf("net.jcip.annotations.ThreadSafe", "com.example.Marker"),
+            "com.example.Contract" to listOf("com.google.errorprone.annotations.Immutable"),
+        ),
+    )
 
-    private fun astFile(directory: File): File {
-        val ast = TypedAst(
-            sourceRoot = "",
-            files = emptyList(),
-            typeHierarchy = mapOf(
-                "com.example.Child" to listOf("com.example.Parser"),
-                "com.example.Parser" to listOf("kotlin.Any", "com.example.Contract"),
-            ),
-            typeAnnotations = mapOf(
-                "com.example.Parser" to listOf("net.jcip.annotations.ThreadSafe", "com.example.Marker"),
-                "com.example.Contract" to listOf("com.google.errorprone.annotations.Immutable"),
-            ),
-        )
-        return File(directory, "ast.json").also { TypedAstJson.save(ast, it) }
-    }
-
-    private fun query(directory: File, vararg arguments: String): Result {
-        val java = File(System.getProperty("java.home"), "bin/java").path
-        val log = File(directory, "child-${arguments.joinToString("-").hashCode()}.log")
-        val process = ProcessBuilder(java, "-jar", File(System.getProperty("ktm.cli.jar")).path, "query", astFile(directory).path, *arguments)
-            .redirectErrorStream(true).redirectOutput(log).start()
-        if (!process.waitFor(120, TimeUnit.SECONDS)) {
-            process.destroyForcibly()
-            fail<Unit>("the tool did not finish within 120 seconds; output so far:\n${log.readText()}")
-        }
-        return Result(process.exitValue(), log.readLines().filter { it.isNotBlank() && !it.startsWith("WARNING") })
-    }
+    private fun query(directory: File, vararg arguments: String) = runQuery(directory, ast, *arguments)
 
     @Test
     fun `type-annotations lists the annotations of the class itself`(@TempDir directory: File) {

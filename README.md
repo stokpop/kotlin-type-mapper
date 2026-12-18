@@ -27,6 +27,8 @@ The memory-check demo project is downloaded automatically into `cli/build/memory
 
 ## CLI usage
 
+> **Experimental.** The command-line tool is experimental. Its commands, options, output formats and exit codes can change in a new release, also in a minor one. For stable use, call the library (see "Library usage") and its API. The JSON output format has its own `schemaVersion`.
+
 The shadow jar is built to `cli/build/libs/kotlin-type-mapper-cli-<version>-all.jar`,
 or download it from the [GitHub releases page](https://github.com/stokpop/kotlin-type-mapper/releases).
 
@@ -123,9 +125,23 @@ ktm query result.json type-annotations "com.example.Parser"
 ktm query result.json has-annotation "com.example.Parser" "net.jcip.annotations.ThreadSafe"
 ktm query result.json has-annotation --include-supertypes "com.example.Parser" "net.jcip.annotations.ThreadSafe" "net.jcip.annotations.Immutable"
 ktm query result.json is-supertype-of "java.io.Closeable" "java.io.FileInputStream"
+ktm query result.json types-annotated-with --immutable
+ktm query result.json types-annotated-with --thread-safe --include-subtypes --scope sources
+ktm query result.json supertypes-of "com.example.Child"
+ktm query result.json subtypes-of "com.example.Parser"
+ktm query result.json annotated-types
 ```
 
 `type-annotations` lists the annotations on the class itself, one per line. `has-annotation` takes a class and one or more annotations: it prints `true` and exits 0 when the class carries one of them, otherwise it prints `false` and exits 1, so it can be used in a shell script. With `--include-supertypes` it also looks at all supertypes, as `typeOrSupertypeHasAnnotation` does in the library (see "Annotations of classes"). `is-supertype-of EXPECTED ACTUAL` prints `true` and exits 0 when `EXPECTED` is `ACTUAL` or a supertype of it, otherwise `false` and exit 1.
+
+Use case commands that list classes, one per line:
+
+- `types-annotated-with [--immutable] [--thread-safe] [--include-subtypes] [--scope all|sources] [ANNOTATION_FQN...]` lists the classes that carry one of the annotations, for example all immutable classes. `--immutable` adds the `Immutable` annotations of Error Prone, JSR-305 and JCIP. `--thread-safe` adds those and the `ThreadSafe` annotations. Names and presets can be combined, and at least one of them is required. `--include-subtypes` also lists the classes that have an annotated supertype, as `typeOrSupertypeHasAnnotation` does in the library. The output is sorted.
+- `supertypes-of TYPE_FQN` lists all supertypes (superclasses and interfaces, transitively), nearest first. It shows why `has-annotation --include-supertypes` says yes or no.
+- `subtypes-of [--scope all|sources] TYPE_FQN` lists all known subtypes, sorted, also classes from jars. `implementors` lists the class declarations in the analysed sources only.
+- `annotated-types [--scope all|sources]` lists every class that has annotations, as `class: annotation, annotation`, sorted.
+
+`--scope all` (the default) covers every class the analysis knows: the analysed sources, the referenced classes from jars and their supertypes. `--scope sources` covers only the classes declared in the analysed sources. These commands answer simple questions. Checks with several steps, like a thread safety rule, are not in the CLI.
 
 All query commands accept `--context/-C <N>` to show ±N source lines around each match (default 3, pass `0` to suppress). `unresolved-references`, `unresolved-types`, and `type-arg-uses` default to `0`.
 
@@ -419,6 +435,8 @@ if (ast.typeOrSupertypeHasAnyAnnotation(fieldType, "net.jcip.annotations.ThreadS
     // declared safe: do not report
 }
 ```
+
+The list queries behind the CLI commands are in the library too: `typesWithAnyAnnotation(annotationFqns, includeSubtypes = false, sourcesOnly = false)`, `typeAnnotationsOf(typeFqn)`, `supertypesOf(typeFqn)` and `knownSubtypesOf(typeFqn, sourcesOnly = false)`.
 
 ### TypeAst structure
 

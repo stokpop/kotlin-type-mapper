@@ -80,3 +80,34 @@ fun TypedAst.typeOrSupertypeHasAnyAnnotation(typeFqn: String, vararg annotationF
     }
     return false
 }
+
+/**
+ * Returns the FQNs of all classes that carry at least one of [annotationFqns], sorted. The classes are those that
+ * [TypedAst.typeAnnotations] and [TypedAst.typeHierarchy] know, and the classes declared in the analysed sources; with
+ * [sourcesOnly] only the classes declared in the analysed sources. By default a class counts when it carries the
+ * annotation itself ([typeHasAnyAnnotation]); with [includeSubtypes] it also counts when a supertype carries it
+ * ([typeOrSupertypeHasAnyAnnotation]), so the subclasses and the implementations of an annotated class are listed too.
+ * Empty when no annotation is given.
+ */
+fun TypedAst.typesWithAnyAnnotation(
+    annotationFqns: Collection<String>,
+    includeSubtypes: Boolean = false,
+    sourcesOnly: Boolean = false,
+): List<String> {
+    if (annotationFqns.isEmpty()) {
+        return emptyList()
+    }
+    val wanted = annotationFqns.toTypedArray()
+    val candidates = if (sourcesOnly) {
+        sourceClassNames()
+    } else {
+        typeAnnotations.keys + typeHierarchy.keys + sourceClassNames()
+    }
+    return candidates.filter { candidate ->
+        if (includeSubtypes) {
+            typeOrSupertypeHasAnyAnnotation(candidate, *wanted)
+        } else {
+            typeHasAnyAnnotation(candidate, *wanted)
+        }
+    }.distinct().sorted()
+}
