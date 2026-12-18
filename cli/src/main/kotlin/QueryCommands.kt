@@ -17,9 +17,11 @@ package nl.stokpop.typemapper.cli
 
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.Context
+import com.github.ajalt.clikt.core.ProgramResult
 import com.github.ajalt.clikt.core.obj
 import com.github.ajalt.clikt.core.requireObject
 import com.github.ajalt.clikt.parameters.arguments.argument
+import com.github.ajalt.clikt.parameters.arguments.multiple
 import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.option
@@ -37,9 +39,13 @@ import nl.stokpop.typemapper.model.dispatchReceiverIsNullable
 import nl.stokpop.typemapper.model.expandAlias
 import nl.stokpop.typemapper.model.extensionReceiverIsNullable
 import nl.stokpop.typemapper.model.implementorsOf
+import nl.stokpop.typemapper.model.isSupertypeOf
 import nl.stokpop.typemapper.model.resolveTypeAlias
 import nl.stokpop.typemapper.model.returnTypeIsNullable
 import nl.stokpop.typemapper.model.typeAliasChainOf
+import nl.stokpop.typemapper.model.typeAnnotationsOf
+import nl.stokpop.typemapper.model.typeHasAnyAnnotation
+import nl.stokpop.typemapper.model.typeOrSupertypeHasAnyAnnotation
 import java.io.File
 
 class QueryCommand : CliktCommand("query") {
@@ -240,5 +246,58 @@ class TypeArgUsesCommand : CliktCommand("type-arg-uses") {
             }
         }
         if (count == 0) echo("No uses of '$fqn' as a type argument found.")
+    }
+}
+
+class TypeAnnotationsCommand : CliktCommand("type-annotations") {
+    override fun help(context: Context) =
+        "List the annotations on the class TYPE_FQN itself, one per line. The supertypes are not included."
+
+    val ast by requireObject<TypedAst>()
+    val fqn by argument("TYPE_FQN")
+
+    override fun run() = ast.typeAnnotationsOf(fqn).forEach { echo(it) }
+}
+
+class HasAnnotationCommand : CliktCommand("has-annotation") {
+    override fun help(context: Context) =
+        "Print true and exit 0 when the class TYPE_FQN carries one of the ANNOTATION_FQNs, else print false and exit 1."
+
+    val ast by requireObject<TypedAst>()
+    val fqn by argument("TYPE_FQN")
+    val annotations by argument("ANNOTATION_FQN").multiple(required = true)
+    val includeSupertypes by option(
+        "--include-supertypes",
+        help = "Also look at all supertypes (superclasses and interfaces), for rules that skip a check for a class declared safe",
+    ).flag()
+
+    override fun run() {
+        val wanted = annotations.toTypedArray()
+        val found = if (includeSupertypes) {
+            ast.typeOrSupertypeHasAnyAnnotation(fqn, *wanted)
+        } else {
+            ast.typeHasAnyAnnotation(fqn, *wanted)
+        }
+        echo(found.toString())
+        if (!found) {
+            throw ProgramResult(1)
+        }
+    }
+}
+
+class IsSupertypeOfCommand : CliktCommand("is-supertype-of") {
+    override fun help(context: Context) =
+        "Print true and exit 0 when EXPECTED_FQN is ACTUAL_FQN or a supertype of it, else print false and exit 1."
+
+    val ast by requireObject<TypedAst>()
+    val expected by argument("EXPECTED_FQN")
+    val actual by argument("ACTUAL_FQN")
+
+    override fun run() {
+        val found = ast.isSupertypeOf(expected, actual)
+        echo(found.toString())
+        if (!found) {
+            throw ProgramResult(1)
+        }
     }
 }

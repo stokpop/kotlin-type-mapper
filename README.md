@@ -119,7 +119,13 @@ ktm query result.json annotated-with "org.springframework.stereotype.Service"
 ktm query result.json unresolved-references
 ktm query result.json unresolved-types
 ktm query result.json type-arg-uses "com.example.MyEntity"
+ktm query result.json type-annotations "com.example.Parser"
+ktm query result.json has-annotation "com.example.Parser" "net.jcip.annotations.ThreadSafe"
+ktm query result.json has-annotation --include-supertypes "com.example.Parser" "net.jcip.annotations.ThreadSafe" "net.jcip.annotations.Immutable"
+ktm query result.json is-supertype-of "java.io.Closeable" "java.io.FileInputStream"
 ```
+
+`type-annotations` lists the annotations on the class itself, one per line. `has-annotation` takes a class and one or more annotations: it prints `true` and exits 0 when the class carries one of them, otherwise it prints `false` and exits 1, so it can be used in a shell script. With `--include-supertypes` it also looks at all supertypes, as `typeOrSupertypeHasAnnotation` does in the library (see "Annotations of classes"). `is-supertype-of EXPECTED ACTUAL` prints `true` and exits 0 when `EXPECTED` is `ACTUAL` or a supertype of it, otherwise `false` and exit 1.
 
 All query commands accept `--context/-C <N>` to show ±N source lines around each match (default 3, pass `0` to suppress). `unresolved-references`, `unresolved-types`, and `type-arg-uses` default to `0`.
 

@@ -32,10 +32,16 @@ fun TypedAst.typeHasAnnotation(typeFqn: String, annotationFqn: String): Boolean 
     typeHasAnyAnnotation(typeFqn, annotationFqn)
 
 /** Like [typeHasAnnotation], true when the class carries at least one of [annotationFqns]. False when none are given. */
-fun TypedAst.typeHasAnyAnnotation(typeFqn: String, vararg annotationFqns: String): Boolean {
-    val annotations = sameClassNames(typeFqn).flatMap { typeAnnotations[it].orEmpty() }
-    return annotations.any { present -> annotationFqns.any { wanted -> typeNamesEquivalent(wanted, present) } }
-}
+fun TypedAst.typeHasAnyAnnotation(typeFqn: String, vararg annotationFqns: String): Boolean =
+    typeAnnotationsOf(typeFqn).any { present -> annotationFqns.any { wanted -> typeNamesEquivalent(wanted, present) } }
+
+/**
+ * Returns the FQNs of the annotations on the class behind [typeFqn] itself, in the order of [TypedAst.typeAnnotations].
+ * The supertypes are not included. Empty when the class has no annotation or is not in the map. A class is found under
+ * any spelling of its name, as in [typeHasAnnotation].
+ */
+fun TypedAst.typeAnnotationsOf(typeFqn: String): List<String> =
+    sameClassNames(typeFqn).flatMap { typeAnnotations[it].orEmpty() }.distinct()
 
 /**
  * Returns true if the class behind [typeFqn], or any of its supertypes (superclasses and interfaces, transitively, from
