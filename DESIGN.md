@@ -100,6 +100,23 @@ those classes are often not compiled yet. For such a class the source decides: a
 does not add annotations that the source no longer has. An annotation whose class is not on the classpath is dropped by the compiler and
 is not listed there.
 
+### Decision: two lookups, the class itself and the class with its supertypes
+
+`typeHasAnnotation` and `typeHasAnyAnnotation` look at the annotations of the class itself. This is how the class file
+and Java work: a class-level annotation is not inherited, so a subclass of a `@ThreadSafe` class does not carry
+`@ThreadSafe`, and an annotation on an interface is never inherited by an implementing class. Only an annotation type that
+is meta-annotated `@Inherited` shows up on subclasses, and only from superclasses; the class file of the subclass does not
+store it, the runtime adds it. JSR-305 `ThreadSafe` and `Immutable` are not `@Inherited` and have `CLASS` retention
+(checked in jsr305 3.0.2). The Error Prone `@Immutable` and `@ThreadSafe` are `@Inherited` with `RUNTIME` retention
+(checked in error_prone_annotations 2.48.0). ktm does not model `@Inherited`, because that needs the meta-annotations of
+every annotation class.
+
+`typeOrSupertypeHasAnnotation` and `typeOrSupertypeHasAnyAnnotation` also look at all supertypes, superclasses and
+interfaces, transitively. This is deliberately broader than `@Inherited`. The use is a rule that skips a check when a
+class is declared safe (`@ThreadSafe`, `@Immutable`): a subclass or an implementation of an annotated class is then not
+reported, which avoids false positives. A rule that must know whether the annotation is on exactly this class uses
+`typeHasAnnotation`.
+
 ## 4. Analysis engine
 
 ### K1 analysis API
