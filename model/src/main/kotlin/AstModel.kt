@@ -232,7 +232,7 @@ enum class TypeResolutionMode {
 }
 
 @Serializable
-data class TypedAst(
+data class TypedAst @JvmOverloads constructor(
     val schemaVersion: String = "2.0",
     val generatedBy: String = "kotlin-type-mapper",
     /** Absolute path of the common source-root directory used during analysis.
