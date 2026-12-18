@@ -23,7 +23,7 @@ import com.github.ajalt.clikt.parameters.options.option
 
 class TypeMapperCli : CliktCommand("typemapper") {
     override fun help(context: Context) =
-        "Analyze Kotlin source files and query the extracted AST."
+        "Analyze Kotlin source files and query the extracted AST. Experimental: commands, options and output can change in a new release."
     val verbose by option("--verbose", "-v", help = "Print extra diagnostic output to stderr").flag()
     override fun run() {
         currentContext.obj = verbose

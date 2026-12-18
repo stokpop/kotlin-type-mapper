@@ -32,6 +32,13 @@ fun main(args: Array<String>) {
                 UnresolvedReferencesCommand(),
                 UnresolvedTypesCommand(),
                 TypeArgUsesCommand(),
+                TypeAnnotationsCommand(),
+                HasAnnotationCommand(),
+                IsSupertypeOfCommand(),
+                TypesAnnotatedWithCommand(),
+                SupertypesOfCommand(),
+                SubtypesOfCommand(),
+                AnnotatedTypesCommand(),
             )
         )
         .main(args)

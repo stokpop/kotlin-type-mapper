@@ -100,6 +100,15 @@ those classes are often not compiled yet. For such a class the source decides: a
 does not add annotations that the source no longer has. An annotation whose class is not on the classpath is dropped by the compiler and
 is not listed there.
 
+### List queries and the scope
+
+`typesWithAnyAnnotation`, `supertypesOf` and `knownSubtypesOf` list classes, for the CLI and for rules that need a list and
+not a yes or no. The candidates are the classes that `typeAnnotations` and `typeHierarchy` know and the classes declared in
+the analysed sources (`sourcesOnly` limits them to the last). Each candidate is checked with the lookups below, so the lists
+and the lookups cannot disagree. `knownSubtypesOf` covers every type in the hierarchy, also from jars, where `implementorsOf`
+returns the declarations in the sources. The CLI is experimental: its commands and output can change in a new release,
+the library API is the stable surface.
+
 ### Decision: two lookups, the class itself and the class with its supertypes
 
 `typeHasAnnotation` and `typeHasAnyAnnotation` look at the annotations of the class itself. This is how the class file

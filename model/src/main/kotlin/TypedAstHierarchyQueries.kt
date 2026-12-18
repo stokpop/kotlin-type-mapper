@@ -170,6 +170,55 @@ internal fun TypedAst.supertypeTest(expectedFqn: String): (String) -> Boolean {
 }
 
 /**
+ * Returns all supertypes of [typeFqn] (superclasses and interfaces, transitively) from [TypedAst.typeHierarchy], nearest
+ * first, each once, without [typeFqn] itself. The names are as the hierarchy spells them. Empty when the type is not in the
+ * hierarchy. A class is found under any spelling of its name, as in [isSupertypeOf].
+ */
+fun TypedAst.supertypesOf(typeFqn: String): List<String> {
+    val result = mutableListOf<String>()
+    val visited = mutableSetOf(sameClassNames(typeFqn))
+    val queue = ArrayDeque(listOf(typeFqn))
+    while (queue.isNotEmpty()) {
+        for (spelling in sameClassNames(queue.removeFirst())) {
+            for (supertype in typeHierarchy[spelling].orEmpty()) {
+                if (visited.add(sameClassNames(supertype))) {
+                    result.add(supertype)
+                    queue.add(supertype)
+                }
+            }
+        }
+    }
+    return result
+}
+
+/**
+ * Returns all types in [TypedAst.typeHierarchy] that are proper subtypes of [typeFqn] according to [isSupertypeOf], sorted:
+ * classes from jars as well as the classes of the analysed sources. With [sourcesOnly] only the classes declared in the
+ * analysed sources. Unlike [implementorsOf], which returns the declarations in the sources, this covers every type that
+ * the hierarchy knows.
+ */
+fun TypedAst.knownSubtypesOf(typeFqn: String, sourcesOnly: Boolean = false): List<String> {
+    val accepts = supertypeTest(typeFqn)
+    val candidates = if (sourcesOnly) {
+        sourceClassNames()
+    } else {
+        knownTypeNames()
+    }
+    return candidates.filter { accepts(it) && !typeNamesEquivalent(typeFqn, it) }.distinct().sorted()
+}
+
+/**
+ * Every type name that the AST knows: the keys and the supertypes of [TypedAst.typeHierarchy], the keys of
+ * [TypedAst.typeAnnotations] and the classes of the analysed sources. A type without supertypes, such as an interface, has
+ * no hierarchy key and is only found as a supertype or through its annotations or its source.
+ */
+internal fun TypedAst.knownTypeNames(): Set<String> =
+    typeHierarchy.keys + typeHierarchy.values.flatten().map { it.rawTypeName() } + typeAnnotations.keys + sourceClassNames()
+
+/** The FQNs of the classes declared in the analysed sources. */
+internal fun TypedAst.sourceClassNames(): Set<String> = classes().map { it.fqName.rawTypeName() }.toSet()
+
+/**
  * Whether [rawActual] is [rawExpected] itself, after Java/Kotlin name mapping. A Kotlin Mutable type
  * (`kotlin.collections.MutableList`) also accepts every type that has a name in common with the Java type it maps to
  * (`java.util.List`, which the hierarchy data spells `kotlin.collections.List`), so it matches what the Java signature
