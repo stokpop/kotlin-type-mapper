@@ -140,6 +140,32 @@ private fun kotlinFqnToJavaBinaryName(kotlinFqn: String): String {
 fun kotlinToJavaName(kotlinFqn: String): String =
     KOTLIN_TO_JAVA[kotlinFqn] ?: kotlinFqnToJavaBinaryName(kotlinFqn)
 
+private val KOTLIN_NAMES_BY_JAVA: Map<String, List<String>> =
+    KOTLIN_TO_JAVA.entries.groupBy({ it.value }, { it.key })
+
+/**
+ * Every spelling of the JVM class behind [name] that the AST or the type maps can use: the name itself, the dotted and
+ * the binary (`$`) form of a nested class, and the Kotlin and Java names of a mapped type. `kotlin.collections.List`,
+ * `kotlin.collections.MutableList` and `java.util.List` are all the same class and give the same set. Generics and the
+ * nullable marker are stripped.
+ *
+ * Unlike [typeNamesEquivalent] this is not a pairwise check on the Kotlin types: it finds the entries of a map that is
+ * keyed by class name, where the same class can be stored under any of its spellings.
+ */
+internal fun sameClassNames(name: String): Set<String> {
+    val raw = name.rawTypeName()
+    val dotted = raw.replace('$', '.')
+    val binary = kotlinToJavaName(dotted)
+    return buildSet {
+        add(raw)
+        add(dotted)
+        add(binary)
+        add(binary.replace('$', '.'))
+        JAVA_TO_KOTLIN[binary]?.let { add(it) }
+        KOTLIN_NAMES_BY_JAVA[binary]?.let { addAll(it) }
+    }
+}
+
 /**
  * Returns the raw type FQN: strips generic type parameters and the nullable marker.
  * `"java.util.List<kotlin.String>"` → `"java.util.List"`, `"kotlin.String?"` → `"kotlin.String"`.

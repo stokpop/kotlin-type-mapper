@@ -33,7 +33,7 @@ fun TypedAst.typeHasAnnotation(typeFqn: String, annotationFqn: String): Boolean 
 
 /** Like [typeHasAnnotation], true when the class carries at least one of [annotationFqns]. False when none are given. */
 fun TypedAst.typeHasAnyAnnotation(typeFqn: String, vararg annotationFqns: String): Boolean {
-    val annotations = typeEquivalents(typeFqn.rawTypeName()).flatMap { typeAnnotations[it].orEmpty() }
+    val annotations = sameClassNames(typeFqn).flatMap { typeAnnotations[it].orEmpty() }
     return annotations.any { present -> annotationFqns.any { wanted -> typeNamesEquivalent(wanted, present) } }
 }
 
@@ -46,6 +46,8 @@ fun TypedAst.typeHasAnyAnnotation(typeFqn: String, vararg annotationFqns: String
  * `@ThreadSafe` or `@Immutable`, so that a subclass or an implementation of an annotated class is not reported.
  *
  * Generics and the nullable marker are stripped, and Java and Kotlin names are equivalent, as in [isSupertypeOf].
+ * A nested class is found by its dotted (`p.Outer.Inner`) and its binary (`p.Outer$Inner`) name, whichever spelling the
+ * map and the hierarchy use.
  */
 fun TypedAst.typeOrSupertypeHasAnnotation(typeFqn: String, annotationFqn: String): Boolean =
     typeOrSupertypeHasAnyAnnotation(typeFqn, annotationFqn)
@@ -55,18 +57,19 @@ fun TypedAst.typeOrSupertypeHasAnyAnnotation(typeFqn: String, vararg annotationF
     if (annotationFqns.isEmpty()) {
         return false
     }
-    val visited = mutableSetOf<String>()
-    val queue = ArrayDeque(listOf(typeFqn.rawTypeName()))
+    val visited = mutableSetOf<Set<String>>()
+    val queue = ArrayDeque(listOf(typeFqn))
     while (queue.isNotEmpty()) {
         val current = queue.removeFirst()
-        if (!visited.add(current)) {
+        val spellings = sameClassNames(current)
+        if (!visited.add(spellings)) {
             continue
         }
         if (typeHasAnyAnnotation(current, *annotationFqns)) {
             return true
         }
-        for (equivalent in typeEquivalents(current)) {
-            queue.addAll(typeHierarchy[equivalent].orEmpty().map { it.rawTypeName() })
+        for (spelling in spellings) {
+            queue.addAll(typeHierarchy[spelling].orEmpty())
         }
     }
     return false

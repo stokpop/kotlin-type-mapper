@@ -113,4 +113,47 @@ class TypeHasAnnotationTest {
 
         assertFalse(cyclic.typeOrSupertypeHasAnnotation("p.A", "p.Marker"))
     }
+
+    // ── the same class under another spelling: nested classes and the mapped collection types ──
+
+    private val spelled = TypedAst(
+        sourceRoot = "",
+        files = emptyList(),
+        typeHierarchy = mapOf(
+            "p.Outer.Child" to listOf("p.SafeBase"),
+            "p.Outer${'$'}Other" to listOf("p.SafeBase"),
+        ),
+        typeAnnotations = mapOf(
+            "p.Outer.Inner" to listOf("p.Marker"),
+            "p.Outer${'$'}Binary" to listOf("p.Marker"),
+            "p.SafeBase" to listOf("p.Marker"),
+            "kotlin.collections.MutableList" to listOf("p.ListMarker"),
+            "java.util.Set" to listOf("p.SetMarker"),
+        ),
+    )
+
+    @Test
+    fun `a nested class is found by its dotted and by its binary name`() {
+        assertTrue(spelled.typeHasAnnotation("p.Outer.Inner", "p.Marker"))
+        assertTrue(spelled.typeHasAnnotation("p.Outer${'$'}Inner", "p.Marker"), "the key is dotted, the query is binary")
+        assertTrue(spelled.typeHasAnnotation("p.Outer${'$'}Binary", "p.Marker"))
+        assertTrue(spelled.typeHasAnnotation("p.Outer.Binary", "p.Marker"), "the key is binary, the query is dotted")
+        assertFalse(spelled.typeHasAnnotation("p.Outer.Missing", "p.Marker"))
+    }
+
+    @Test
+    fun `a mapped collection type is found under any of its names`() {
+        assertTrue(spelled.typeHasAnnotation("java.util.List", "p.ListMarker"), "the key is MutableList")
+        assertTrue(spelled.typeHasAnnotation("kotlin.collections.List", "p.ListMarker"), "the same JVM class")
+        assertTrue(spelled.typeHasAnnotation("kotlin.collections.MutableSet", "p.SetMarker"), "the key is java.util.Set")
+        assertFalse(spelled.typeHasAnnotation("java.util.List", "p.SetMarker"))
+    }
+
+    @Test
+    fun `the supertype walk starts from a nested class under any spelling`() {
+        assertTrue(spelled.typeOrSupertypeHasAnnotation("p.Outer.Child", "p.Marker"))
+        assertTrue(spelled.typeOrSupertypeHasAnnotation("p.Outer${'$'}Child", "p.Marker"), "the hierarchy key is dotted, the query is binary")
+        assertTrue(spelled.typeOrSupertypeHasAnnotation("p.Outer.Other", "p.Marker"), "the hierarchy key is binary, the query is dotted")
+        assertFalse(spelled.typeOrSupertypeHasAnnotation("p.Outer.Missing", "p.Other"))
+    }
 }
