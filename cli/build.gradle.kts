@@ -6,8 +6,8 @@ plugins {
     kotlin("jvm")
     kotlin("plugin.serialization")
     application
-    id("com.gradleup.shadow") version "9.4.2"
-    id("com.github.jk1.dependency-license-report") version "3.1.2"
+    id("com.gradleup.shadow") version "9.6.1"
+    id("com.github.jk1.dependency-license-report") version "3.1.6"
 }
 
 dependencies {
@@ -15,10 +15,10 @@ dependencies {
     implementation(project(":analyzer"))
     // The command-line tool runs the engine in-process, so the engine is a normal dependency here.
     implementation(project(":engine"))
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
-    implementation("com.github.ajalt.clikt:clikt:5.1.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+    implementation("com.github.ajalt.clikt:clikt:5.2.1")
 
-    testImplementation("org.junit.jupiter:junit-jupiter:5.14.4")
+    testImplementation("org.junit.jupiter:junit-jupiter:6.1.3")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
