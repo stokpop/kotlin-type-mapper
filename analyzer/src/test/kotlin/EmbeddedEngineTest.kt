@@ -51,12 +51,12 @@ class EmbeddedEngineTest {
             assertEquals(1, urls.size)
             assertTrue(urls.single().path.endsWith("/ktm-engine/"), "the engine must load from the embedded entries: ${urls.single()}")
             val names = engine.supportDirectory()!!.toFile().list()!!.sorted()
-            assertEquals(listOf("plugin-root.jar", "stdlib.jar"), names, "only the two support files are written to disk")
+            assertEquals(listOf("stdlib.jar"), names, "only the standard library is written to disk")
         }
     }
 
     @Test
-    fun `the support files are the plain standard library and the compiler descriptors`() {
+    fun `the support file is the plain standard library`() {
         IsolatedEngine().use { engine ->
             fqNames(engine)
             val directory = engine.supportDirectory()!!.toFile()
@@ -65,9 +65,6 @@ class EmbeddedEngineTest {
                 assertNotNull(zip.getEntry("kotlin/Unit.class"))
                 assertNull(zip.getEntry("nl/stokpop/typemapper/engine/EngineEntry.class"), "the standard library must not contain the engine")
                 assertNull(zip.getEntry("org/jetbrains/kotlin/psi/KtFile.class"), "nor the compiler")
-            }
-            ZipFile(File(directory, "plugin-root.jar")).use { zip ->
-                assertNotNull(zip.getEntry("META-INF/extensions/compiler.xml"))
             }
         }
     }

@@ -334,7 +334,7 @@ How an analysis runs:
 
 - **Engine classes already on the classpath** (the command-line tool, engine tests): the analysis runs in-process.
 - **Otherwise** (the normal case for the library): the engine is loaded in place from the entries of the analyzer jar, in a private classloader whose only parent is the JDK. Nothing is extracted. The result crosses the boundary as JSON and is parsed with your copy of the model classes.
-- Two small files must exist on disk, because the compiler reads them by path: the plain Kotlin standard library that the analysed code sees (about 2 MB; the analysed code never sees the classes that are bundled in the engine) and the compiler's extension descriptors (about 20 KB). They are written on the first analysis to a new directory `ktm-engine-<random>` in `java.io.tmpdir`, which only the current user can use, and deleted when the engine is closed. Nothing from them is executed. A process that dies before it closes the engine leaves about 2 MB behind, and on Windows a file the compiler still has open cannot be deleted.
+- One file must exist on disk, because the compiler reads it by path: the plain Kotlin standard library that the analysed code sees (about 2 MB; the analysed code never sees the classes that are bundled in the engine). It is written on the first analysis to a new directory `ktm-engine-<random>` in `java.io.tmpdir`, which only the current user can use, and deleted when the engine is closed. Nothing from it is executed. A process that dies before it closes the engine leaves about 2 MB behind, and on Windows a file the compiler still has open cannot be deleted.
 - If the temp directory is not writable, the analysis fails with a message that names `java.io.tmpdir` and `typemapper.engine.classpath`. Pointing `typemapper.engine.classpath` at a plain engine jar needs no files at all.
 
 System properties:
@@ -466,7 +466,7 @@ Each type argument has:
 | `SignatureMatcher.kt`, `TypeNameUtils.kt` | `:model` | Pattern-based call-site matching, Java/Kotlin name mapping |
 | `KotlinTypeMapper.kt`, `AnalyzerApi.kt` | `:analyzer` | Public facade (`fromPaths`, `fromSources`, `analyzeKotlin*`) |
 | `EngineAccess.kt` | `:analyzer` | Chooses in-process or isolated execution |
-| `IsolatedEngine.kt`, `EmbeddedEngine.kt` | `:analyzer` | Private classloader, in-place loading of the embedded engine, its two support files |
+| `IsolatedEngine.kt`, `EmbeddedEngine.kt` | `:analyzer` | Private classloader, in-place loading of the embedded engine, its support file |
 | `ClasspathResolver.kt` | `:analyzer` | Resolves Gradle/Maven runtime classpath |
 | `EngineEntry.kt` | `:engine` | Entry point called by the analyzer; returns the result as JSON |
 | `KotlinAnalyzer.kt` | `:engine` | Compiler setup, semantic analysis, entry points |

@@ -27,16 +27,15 @@ import java.nio.file.Path
  * of a host application (their paths do not match their packages) and cannot shadow the host's own classes.
  * [IsolatedEngine] loads them from there with a classloader of its own, so nothing is extracted.
  *
- * Two small files must exist on disk, because the compiler reads them by path: the standard library that the
- * analysed code sees, and the compiler's extension descriptors. They are written to a directory that only the
- * current user can use ([Support]) and deleted when the engine is closed. Nothing from them is executed.
+ * One small file must exist on disk, because the compiler reads it by path: the standard library that the analysed
+ * code sees. It is written to a directory that only the current user can use ([Support]) and deleted when the engine
+ * is closed. Nothing from it is executed.
  */
 internal object EmbeddedEngine {
 
     private const val MARKER_NAME = "engine.marker"
     private const val MARKER = "/ktm-engine/$MARKER_NAME"
     private const val STDLIB = "/ktm-support/stdlib.jar"
-    private const val PLUGIN_ROOT = "/ktm-support/plugin-root.jar"
 
     /**
      * The directory URL of the engine's entries inside this library, or null when none is embedded.
@@ -53,10 +52,9 @@ internal object EmbeddedEngine {
         return if (text.startsWith("jar:file:") && text.endsWith(MARKER_NAME)) URL(text.removeSuffix(MARKER_NAME)) else URL(marker, ".")
     }
 
-    /** The files of one engine: a private directory with the standard library and the compiler descriptors. */
+    /** The files of one engine: a private directory with the standard library. */
     class Support internal constructor(val directory: Path) : AutoCloseable {
         val stdlib: Path = directory.resolve("stdlib.jar")
-        val pluginRoot: Path = directory.resolve("plugin-root.jar")
 
         /** Deletes the files. A file that cannot be deleted, for example because it is open on Windows, is left behind. */
         override fun close() {
@@ -75,7 +73,6 @@ internal object EmbeddedEngine {
             val support = Support(directory)
             try {
                 copy(STDLIB, support.stdlib)
-                copy(PLUGIN_ROOT, support.pluginRoot)
             } catch (e: IOException) {
                 support.close()
                 throw e
