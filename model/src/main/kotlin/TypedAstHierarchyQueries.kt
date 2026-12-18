@@ -202,10 +202,18 @@ fun TypedAst.knownSubtypesOf(typeFqn: String, sourcesOnly: Boolean = false): Lis
     val candidates = if (sourcesOnly) {
         sourceClassNames()
     } else {
-        typeHierarchy.keys
+        knownTypeNames()
     }
     return candidates.filter { accepts(it) && !typeNamesEquivalent(typeFqn, it) }.distinct().sorted()
 }
+
+/**
+ * Every type name that the AST knows: the keys and the supertypes of [TypedAst.typeHierarchy], the keys of
+ * [TypedAst.typeAnnotations] and the classes of the analysed sources. A type without supertypes, such as an interface, has
+ * no hierarchy key and is only found as a supertype or through its annotations or its source.
+ */
+internal fun TypedAst.knownTypeNames(): Set<String> =
+    typeHierarchy.keys + typeHierarchy.values.flatten().map { it.rawTypeName() } + typeAnnotations.keys + sourceClassNames()
 
 /** The FQNs of the classes declared in the analysed sources. */
 internal fun TypedAst.sourceClassNames(): Set<String> = classes().map { it.fqName.rawTypeName() }.toSet()

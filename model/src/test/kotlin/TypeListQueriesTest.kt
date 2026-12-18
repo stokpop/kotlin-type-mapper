@@ -96,10 +96,27 @@ class TypeListQueriesTest {
 
     @Test
     fun `the known subtypes of a type, from the hierarchy and sorted, without the type itself`() {
-        assertEquals(listOf("com.example.Child", "com.example.Parser", "lib.Cache", "lib.SafeCache", "com.example.Plain").sorted(), ast.knownSubtypesOf("kotlin.Any"))
+        assertEquals(
+            listOf("com.example.Child", "com.example.Contract", "com.example.Parser", "com.example.Plain", "lib.Cache", "lib.SafeCache"),
+            ast.knownSubtypesOf("kotlin.Any"),
+            "Contract has no hierarchy key because it has no supertypes, it is only a supertype of Parser",
+        )
         assertEquals(listOf("lib.SafeCache"), ast.knownSubtypesOf("lib.Cache"))
         assertEquals(listOf("com.example.Child"), ast.knownSubtypesOf("com.example.Parser"))
         assertEquals(listOf("com.example.Child"), ast.knownSubtypesOf("com.example.Parser", sourcesOnly = true))
         assertEquals(emptyList<String>(), ast.knownSubtypesOf("lib.SafeCache"))
+    }
+
+    @Test
+    fun `a type that is only a supertype or only annotated is a candidate too`() {
+        val sparse = TypedAst(
+            sourceRoot = "",
+            files = emptyList(),
+            typeHierarchy = mapOf("p.Impl" to listOf("p.OnlySuper")),
+            typeAnnotations = mapOf("p.OnlyAnnotated" to listOf("p.Marker")),
+        )
+
+        assertEquals(listOf("p.Impl", "p.OnlyAnnotated", "p.OnlySuper"), sparse.knownSubtypesOf("kotlin.Any"))
+        assertEquals(listOf("p.OnlyAnnotated"), sparse.typesWithAnyAnnotation(listOf("p.Marker")))
     }
 }
