@@ -1,0 +1,73 @@
+/**
+ * Copyright (C) 2026 Peter Paul Bakker, Stokpop Software Solutions
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package nl.stokpop.typemapper.model
+
+/**
+ * Returns true if the class behind [typeFqn] carries the annotation [annotationFqn], according to
+ * [TypedAst.typeAnnotations].
+ *
+ * Only the annotations of the class itself count. A subclass does not carry the annotations of its superclass or its
+ * interfaces, as in Java: a class-level annotation is not inherited, unless the annotation type is meta-annotated
+ * `@Inherited`, and that is not modelled. Use [typeOrSupertypeHasAnnotation] to include the supertypes.
+ *
+ * Generics and the nullable marker (`?`) of [typeFqn] are stripped, and Java and Kotlin names are equivalent, as in
+ * [isSupertypeOf]. A type that is not in the map (no annotation, or its class was not found) returns false.
+ *
+ * Example: `ast.typeHasAnnotation("com.example.Parser", "net.jcip.annotations.ThreadSafe")`.
+ */
+fun TypedAst.typeHasAnnotation(typeFqn: String, annotationFqn: String): Boolean =
+    typeHasAnyAnnotation(typeFqn, annotationFqn)
+
+/** Like [typeHasAnnotation], true when the class carries at least one of [annotationFqns]. False when none are given. */
+fun TypedAst.typeHasAnyAnnotation(typeFqn: String, vararg annotationFqns: String): Boolean {
+    val annotations = typeEquivalents(typeFqn.rawTypeName()).flatMap { typeAnnotations[it].orEmpty() }
+    return annotations.any { present -> annotationFqns.any { wanted -> typeNamesEquivalent(wanted, present) } }
+}
+
+/**
+ * Returns true if the class behind [typeFqn], or any of its supertypes (superclasses and interfaces, transitively, from
+ * [TypedAst.typeHierarchy]), carries the annotation [annotationFqn].
+ *
+ * This is deliberately broader than Java's `@Inherited`, which applies to superclasses only and only to annotation types
+ * that are marked `@Inherited`. It is meant for rules that skip a check when a class is declared safe, for example
+ * `@ThreadSafe` or `@Immutable`, so that a subclass or an implementation of an annotated class is not reported.
+ *
+ * Generics and the nullable marker are stripped, and Java and Kotlin names are equivalent, as in [isSupertypeOf].
+ */
+fun TypedAst.typeOrSupertypeHasAnnotation(typeFqn: String, annotationFqn: String): Boolean =
+    typeOrSupertypeHasAnyAnnotation(typeFqn, annotationFqn)
+
+/** Like [typeOrSupertypeHasAnnotation], true when the class or a supertype carries at least one of [annotationFqns]. */
+fun TypedAst.typeOrSupertypeHasAnyAnnotation(typeFqn: String, vararg annotationFqns: String): Boolean {
+    if (annotationFqns.isEmpty()) {
+        return false
+    }
+    val visited = mutableSetOf<String>()
+    val queue = ArrayDeque(listOf(typeFqn.rawTypeName()))
+    while (queue.isNotEmpty()) {
+        val current = queue.removeFirst()
+        if (!visited.add(current)) {
+            continue
+        }
+        if (typeHasAnyAnnotation(current, *annotationFqns)) {
+            return true
+        }
+        for (equivalent in typeEquivalents(current)) {
+            queue.addAll(typeHierarchy[equivalent].orEmpty().map { it.rawTypeName() })
+        }
+    }
+    return false
+}

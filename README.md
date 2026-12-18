@@ -393,6 +393,27 @@ Not yet verified: running inside a real IDE or application server. A host that p
 }
 ```
 
+### Annotations of classes
+
+`typeAnnotations` maps a class to the annotations on that class, for the referenced classes and their supertypes, and for the classes in the analysed sources. For classes from jars it is read from the class file, so `CLASS` retention is included (for example JSR-305 `@ThreadSafe`).
+
+`typeHasAnnotation(typeFqn, annotationFqn)` and `typeHasAnyAnnotation(typeFqn, vararg annotationFqns)` ask whether the class behind a type carries an annotation itself:
+
+```kotlin
+ast.typeHasAnnotation("com.example.Parser", "net.jcip.annotations.ThreadSafe")
+ast.typeHasAnyAnnotation("com.example.Parser", "net.jcip.annotations.ThreadSafe", "net.jcip.annotations.Immutable")
+```
+
+Only the annotations of the class itself count. A subclass does not carry the annotations of its superclass or its interfaces, which is how Java works too: a class-level annotation is not inherited, unless the annotation type is marked `@Inherited`, which ktm does not model.
+
+`typeOrSupertypeHasAnnotation` and `typeOrSupertypeHasAnyAnnotation` also look at all supertypes (superclasses and interfaces, transitively). This is meant for rules that skip a check when a class is declared safe, for example `@ThreadSafe` or `@Immutable`, so that a subclass or an implementation of an annotated class is not reported:
+
+```kotlin
+if (ast.typeOrSupertypeHasAnyAnnotation(fieldType, "net.jcip.annotations.ThreadSafe", "net.jcip.annotations.Immutable")) {
+    // declared safe: do not report
+}
+```
+
 ### TypeAst structure
 
 All type fields (`returnType`, `type`, `dispatchReceiverType`, `extensionReceiverType`, `argumentTypes`, parameter types) use the structured `TypeAst` format:
