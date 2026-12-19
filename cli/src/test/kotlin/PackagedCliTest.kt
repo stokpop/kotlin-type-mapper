@@ -31,6 +31,9 @@ class PackagedCliTest {
 
     private fun cliJar(): File = File(System.getProperty("ktm.cli.jar"))
 
+    // A class directly in org/jetbrains/kotlin/io is the compiler's own; a relocated library sits in a package below it (io/vavr).
+    private val compilerOwnIoClass = Regex("org/jetbrains/kotlin/io/[^/]+\\.class")
+
     private val prunedPrefixes = listOf("fir", "backend", "ir", "psi2ir", "js", "wasm", "konan").map { "org/jetbrains/kotlin/$it/" }
 
     @Test
@@ -52,7 +55,7 @@ class PackagedCliTest {
 
             val leftovers = listOf("org/jetbrains/kotlin/io/opentelemetry/", "org/jetbrains/kotlin/net/jpountz/").filter { prefix -> names.any { it.startsWith(prefix) } }
             assertEquals(emptyList<String>(), leftovers)
-            assertTrue(names.any { it.startsWith("org/jetbrains/kotlin/io/") }, "only the libraries are left out, not the compiler's own io package")
+            assertTrue(names.any { compilerOwnIoClass.matches(it) }, "only the libraries are left out, not the compiler's own classes directly in the io package")
         }
     }
 
