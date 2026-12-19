@@ -274,7 +274,9 @@ fun extractUnresolvedReferences(
 
     // Kotlin compiler never emits UNRESOLVED_REFERENCE for wildcard imports (import x.*).
     // Use the ModuleDescriptor to check whether each star-imported package or class actually exists: `import x.Class.*`
-    // is valid and imports the nested classes of a class, the entries of an enum and the members of an object.
+    // is valid and imports the nested classes of a class and the entries of an enum. For an object the compiler reports
+    // its own error (CANNOT_ALL_UNDER_IMPORT_FROM_SINGLETON), so there this only checks that the target exists, not that
+    // the import is legal.
     for (import in ktFile.importDirectives) {
         if (!import.isAllUnder) continue
         val fqName = import.importedFqName ?: continue

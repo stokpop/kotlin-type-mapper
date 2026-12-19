@@ -124,8 +124,10 @@ class AnalyzerRegressionTest {
     }
 
     /**
-     * `import pkg.Class.*` is valid Kotlin: it imports the nested classes of a class, the entries of an enum and the
-     * members of an object, so a class is not a missing package.
+     * `import pkg.Class.*` is valid Kotlin: it imports the nested classes of a class and the entries of an enum, so a
+     * class is not a missing package. A star import from an object is rejected by the compiler with its own error
+     * (CANNOT_ALL_UNDER_IMPORT_FROM_SINGLETON); this check only asks whether the target exists, so it does not report
+     * the object as an unresolved reference, and it does not judge whether that import is legal.
      */
     @Test
     fun `star import of a class is not reported as unresolved reference`() {
@@ -141,6 +143,7 @@ class AnalyzerRegressionTest {
 
             enum class Color { RED, GREEN }
 
+            // Not a legal star import target, but it exists: the check is about existence.
             object Settings {
                 const val LIMIT = 10
             }
