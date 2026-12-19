@@ -46,6 +46,16 @@ class PackagedCliTest {
     }
 
     @Test
+    fun `the jar leaves out the bundled OpenTelemetry that no class of the compiler uses`() {
+        ZipFile(cliJar()).use { zip ->
+            val names = zip.entries().asSequence().map { it.name }.toList()
+
+            assertEquals(emptyList<String>(), names.filter { it.startsWith("org/jetbrains/kotlin/io/opentelemetry/") })
+            assertTrue(names.contains("org/jetbrains/kotlin/io/PathUtilsKt.class") || names.any { it.startsWith("org/jetbrains/kotlin/io/") }, "only the library is left out, not the compiler's own io package")
+        }
+    }
+
+    @Test
     fun `the tool resolves typealiased exception constructors against its own standard library`(@TempDir directory: File) {
         val sources = File(directory, "src").also { it.mkdirs() }
         File(sources, "Alias.kt").writeText(
