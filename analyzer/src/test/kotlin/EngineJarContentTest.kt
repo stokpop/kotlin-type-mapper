@@ -47,6 +47,14 @@ class EngineJarContentTest {
         assertTrue(entries.any { it.startsWith("org/jetbrains/kotlin/resolve/") }, "the resolver must stay")
     }
 
+    @Test
+    fun `the engine leaves out the bundled OpenTelemetry that no class of the compiler uses`() {
+        val entries = engineEntries()
+
+        assertEquals(emptyList<String>(), entries.filter { it.startsWith("org/jetbrains/kotlin/io/opentelemetry/") })
+        assertTrue(entries.any { it.startsWith("org/jetbrains/kotlin/io/") }, "the compiler's own io package must stay")
+    }
+
     // The analysed code sees the plain stdlib.jar of the support files, so this guards the embedded analysis.
     // The in-process mode (the CLI) still resolves against the jar the engine runs from.
     @Test

@@ -246,6 +246,11 @@ Limits and not verified:
   fixture to `java.lang` (measured), so nothing outside the listed packages is pruned. `PackagedCliTest` runs the built
   CLI jar on that fixture, with an explicit empty classpath, and checks that the pruned packages are absent. `EngineJarContentTest`
   pins the list. A K2 engine needs `fir` again.
+- The jars also leave out the bundled OpenTelemetry API (75 classes under `org/jetbrains/kotlin/io/opentelemetry/`, version
+  1.41.0, which has two advisories). It is the IntelliJ platform's tracing API, a library and not a compiler part. No class
+  of `kotlin-compiler-embeddable` 2.4.21 references it (scanned), and an analysis of the engine's own sources loaded
+  10,133 classes and none of it. It is on the same explicit list. If a later Kotlin version references it, the engine
+  fails with a `NoClassDefFoundError` when the class is first used, and this entry and its inventory entry come back.
 - After an analysis the engine may leave non-daemon threads of the compiler's application layer alive;
   callers that rely on the JVM ending on its own must call `System.exit`. Not measured for the K1 engine.
 
