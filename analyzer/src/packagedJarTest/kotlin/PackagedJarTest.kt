@@ -91,6 +91,10 @@ class PackagedJarTest {
 
             assertEquals(emptyList<String>(), names.filter { it.startsWith("ktm-engine/org/jetbrains/kotlin/io/opentelemetry/") })
             assertTrue(names.any { it.startsWith("ktm-engine/org/jetbrains/kotlin/psi/") }, "the compiler itself is still there")
+            assertTrue(
+                names.any { Regex("ktm-engine/org/jetbrains/kotlin/io/[^/]+\\.class").matches(it) },
+                "the compiler's own classes directly in the io package must stay; the relocated Vavr below it does not count",
+            )
         }
     }
 

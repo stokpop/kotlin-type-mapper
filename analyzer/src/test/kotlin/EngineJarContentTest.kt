@@ -33,6 +33,9 @@ class EngineJarContentTest {
         "org/jetbrains/kotlin/konan/",
     )
 
+    // A class directly in org/jetbrains/kotlin/io is the compiler's own; a relocated library sits in a package below it (io/vavr).
+    private val compilerOwnIoClass = Regex("org/jetbrains/kotlin/io/[^/]+\\.class")
+
     // The shaded engine jar that the build embeds; PackagedJarTest checks the packaged analyzer jar the same way.
     private fun engineEntries(): List<String> =
         ZipFile(File(System.getProperty("ktm.engine.jar"))).use { zip -> zip.entries().asSequence().map { it.name }.toList() }
@@ -52,7 +55,7 @@ class EngineJarContentTest {
         val entries = engineEntries()
 
         assertEquals(emptyList<String>(), entries.filter { it.startsWith("org/jetbrains/kotlin/io/opentelemetry/") })
-        assertTrue(entries.any { it.startsWith("org/jetbrains/kotlin/io/") }, "the compiler's own io package must stay")
+        assertTrue(entries.any { compilerOwnIoClass.matches(it) }, "the compiler's own classes directly in the io package must stay")
     }
 
     // The analysed code sees the plain stdlib.jar of the support files, so this guards the embedded analysis.
