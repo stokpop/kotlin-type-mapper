@@ -298,15 +298,17 @@ fun extractUnresolvedReferences(
 }
 
 /**
- * Returns true if [pkg] exists on the classpath, i.e. it contains at least one classifier
- * (class, interface, or object).
+ * Returns true if [pkg] exists on the classpath, i.e. it contains at least one classifier (class, interface or object),
+ * function or property. A package that has only top-level functions or properties is a real package.
  *
  * [ModuleDescriptor.getPackage] never returns null — it always produces a [PackageViewDescriptor],
  * even for packages that are not present on the classpath. Querying its member scope for
- * contributed classifiers is the only reliable way to distinguish a real package from a phantom one.
+ * contributed members is the only reliable way to distinguish a real package from a phantom one.
  */
 private fun packageExistsOnClasspath(pkg: org.jetbrains.kotlin.descriptors.PackageViewDescriptor): Boolean =
-    pkg.memberScope.getContributedDescriptors(DescriptorKindFilter.CLASSIFIERS).isNotEmpty()
+    listOf(DescriptorKindFilter.CLASSIFIERS, DescriptorKindFilter.CALLABLES).any { kinds ->
+        pkg.memberScope.getContributedDescriptors(kinds).isNotEmpty()
+    }
 
 private fun sha256(bytes: ByteArray): String {
     return MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }

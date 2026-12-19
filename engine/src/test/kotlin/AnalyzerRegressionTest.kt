@@ -175,6 +175,49 @@ class AnalyzerRegressionTest {
     }
 
     /**
+     * A package that has only top-level functions or properties and no class is a real package: `import pkg.*` imports
+     * those callables.
+     */
+    @Test
+    fun `star import of a package with only top-level functions and properties is not reported as unresolved reference`() {
+        val srcRoot = tempDir.resolve("src-star-callables").toFile().apply { mkdirs() }
+        File(srcRoot, "Functions.kt").writeText(
+            """
+            package com.example.functions
+
+            fun greet(): String = "hi"
+            """.trimIndent() + "\n"
+        )
+        File(srcRoot, "Properties.kt").writeText(
+            """
+            package com.example.properties
+
+            val LIMIT: Int = 10
+            """.trimIndent() + "\n"
+        )
+        File(srcRoot, "Use.kt").writeText(
+            """
+            package com.example
+
+            import com.example.functions.*
+            import com.example.properties.*
+            import com.example.nonexistent.*
+
+            fun use(): String = greet() + LIMIT
+            """.trimIndent() + "\n"
+        )
+
+        val ast = analyzeKotlinProject(srcRoot)
+        val refs = ast.files.flatMap { it.unresolvedReferences }.map { it.name }
+
+        assertEquals(
+            listOf("com.example.nonexistent.*"),
+            refs.filter { it.endsWith(".*") },
+            "only the package that does not exist is unresolved, got: $refs"
+        )
+    }
+
+    /**
      * Regression: return types, property types, and parameter types must be seeded so that
      * hierarchy traversal works even when those types never appear as call receivers.
      * Previously typeIs('java.util.Collection') would fail on a List return type with no call sites.
