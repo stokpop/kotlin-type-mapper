@@ -103,6 +103,7 @@ class MutableCollectionSubtypeTest {
         "kotlin.collections.Map",
         "kotlin.collections.Iterable",
         "kotlin.collections.Iterator",
+        "kotlin.collections.Map.Entry",
     )
 
     @Test
@@ -139,7 +140,7 @@ class MutableCollectionSubtypeTest {
 
     @Test
     fun `a read-only Kotlin collection type is not a Mutable type`() {
-        val mutableTypes = pairs.map { it.first }
+        val mutableTypes = pairs.map { it.first } + "kotlin.collections.MutableMap.MutableEntry"
         readOnlyTypes.forEach { readOnly ->
             mutableTypes.forEach { mutable ->
                 assertFalse(ast.isSupertypeOf(mutable, readOnly), "isSupertypeOf $mutable, $readOnly")

@@ -248,6 +248,7 @@ private val READ_ONLY_COLLECTION_TYPES = setOf(
     "kotlin.collections.Iterable",
     "kotlin.collections.Iterator",
     "kotlin.collections.ListIterator",
+    "kotlin.collections.Map.Entry",
 )
 
 /**
