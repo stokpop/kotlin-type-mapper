@@ -31,6 +31,9 @@ class PackagedCliTest {
 
     private fun cliJar(): File = File(System.getProperty("ktm.cli.jar"))
 
+    // A class directly in org/jetbrains/kotlin/io is the compiler's own; a relocated library sits in a package below it (io/vavr).
+    private val compilerOwnIoClass = Regex("org/jetbrains/kotlin/io/[^/]+\\.class")
+
     private val prunedPrefixes = listOf("fir", "backend", "ir", "psi2ir", "js", "wasm", "konan").map { "org/jetbrains/kotlin/$it/" }
 
     @Test
@@ -42,6 +45,16 @@ class PackagedCliTest {
             assertTrue(names.none { it.startsWith("ktm-engine/") || it.startsWith("ktm-support/") }, "the engine must not be shipped twice")
             assertTrue(names.contains("nl/stokpop/typemapper/engine/EngineEntry.class"), "the engine itself must be in the jar")
             assertTrue(names.contains("org/jetbrains/kotlin/resolve/BindingContext.class"), "the resolver must stay")
+        }
+    }
+
+    @Test
+    fun `the jar leaves out the bundled OpenTelemetry that no class of the compiler uses`() {
+        ZipFile(cliJar()).use { zip ->
+            val names = zip.entries().asSequence().map { it.name }.toList()
+
+            assertEquals(emptyList<String>(), names.filter { it.startsWith("org/jetbrains/kotlin/io/opentelemetry/") })
+            assertTrue(names.any { compilerOwnIoClass.matches(it) }, "only the library is left out, not the compiler's own classes directly in the io package")
         }
     }
 

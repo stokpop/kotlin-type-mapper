@@ -85,6 +85,20 @@ class PackagedJarTest {
     }
 
     @Test
+    fun `the engine entries leave out the bundled OpenTelemetry that no class of the compiler uses`() {
+        ZipFile(analyzerJar()).use { zip ->
+            val names = zip.entries().asSequence().map { it.name }.toList()
+
+            assertEquals(emptyList<String>(), names.filter { it.startsWith("ktm-engine/org/jetbrains/kotlin/io/opentelemetry/") })
+            assertTrue(names.any { it.startsWith("ktm-engine/org/jetbrains/kotlin/psi/") }, "the compiler itself is still there")
+            assertTrue(
+                names.any { Regex("ktm-engine/org/jetbrains/kotlin/io/[^/]+\\.class").matches(it) },
+                "the compiler's own classes directly in the io package must stay; the relocated Vavr below it does not count",
+            )
+        }
+    }
+
+    @Test
     fun `the jar holds the engine entries under a prefix only`() {
         ZipFile(analyzerJar()).use { zip ->
             val names = zip.entries().asSequence().map { it.name }.filter { !it.endsWith("/") }.toList()
