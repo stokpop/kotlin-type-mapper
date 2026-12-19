@@ -68,7 +68,7 @@ class PackagedJarTest {
             val url = (engine.internal("engineUrls") as List<java.net.URL>).single()
             assertEquals("jar", url.protocol)
             assertTrue(url.toString().endsWith(".jar!/ktm-engine/"), "unexpected engine location: $url")
-            assertEquals(listOf("plugin-root.jar", "stdlib.jar"), (engine.internal("supportDirectory") as java.nio.file.Path).toFile().list()!!.sorted())
+            assertEquals(listOf("stdlib.jar"), (engine.internal("supportDirectory") as java.nio.file.Path).toFile().list()!!.sorted())
         }
     }
 
@@ -92,7 +92,7 @@ class PackagedJarTest {
             assertTrue(names.contains("ktm-engine/engine.marker"))
             assertTrue(names.contains("ktm-engine/nl/stokpop/typemapper/engine/EngineEntry.class"))
             assertTrue(names.contains("ktm-support/stdlib.jar"))
-            assertTrue(names.contains("ktm-support/plugin-root.jar"))
+            assertTrue(names.none { it.startsWith("ktm-support/") && it != "ktm-support/stdlib.jar" }, "stdlib.jar is the only support file")
             val atRoot = names.filter { it.endsWith(".class") && !it.startsWith("ktm-engine/") && !it.startsWith("nl/stokpop/typemapper/analyzer/") }
             assertEquals(emptyList<String>(), atRoot, "no engine class may be at a normal package path")
             assertTrue(names.none { it.startsWith("ktm-engine/META-INF/maven/") }, "the bundled library metadata must not be in the jar")
