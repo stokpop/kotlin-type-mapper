@@ -149,8 +149,6 @@ private fun analyzeNamedSources(
     configuration.put(JVMConfigurationKeys.JVM_TARGET, JvmTarget.JVM_21)
     configuration.put(JVMConfigurationKeys.JDK_HOME, File(System.getProperty("java.home")))
     configuration.configureJdkClasspathRoots()
-    // Where the compiler finds its own extension descriptors. Without it, it looks in the jar its classes come from,
-    // which is not a jar root when the engine is loaded in place from the entries of another jar.
     // Since Kotlin 2.4.20 the environment reads its compiler extensions from this storage; the compiler's own pipeline
     // fills it with the plugins of a build. The analysis uses no compiler plugin, so it is empty.
     configuration.put(FrontendConfigurationKeys.EXTENSIONS_STORAGE, CompilerPluginRegistrar.ExtensionStorage())
