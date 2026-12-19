@@ -31,8 +31,8 @@ import java.util.zip.ZipFile
 
 /**
  * The engine is not extracted: its classes are loaded in place from the entries under `ktm-engine/` of this
- * library. Only two small files must exist on disk, because the compiler reads them by path: the standard
- * library the analysed code sees and the compiler's extension descriptors.
+ * library. Only one small file must exist on disk, because the compiler reads it by path: the standard
+ * library the analysed code sees.
  */
 class EmbeddedEngineTest {
 

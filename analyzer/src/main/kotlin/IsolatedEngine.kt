@@ -33,8 +33,8 @@ import java.nio.file.Path
  * caller's own model classes.
  *
  * The engine is loaded from the entries embedded in this library, or from the jars of
- * [ENGINE_CLASSPATH_PROPERTY], or from an explicit list of jars. The embedded engine needs two small files on
- * disk (see [EmbeddedEngine]); they are written on first use and deleted by [close]. The engine classloader
+ * [ENGINE_CLASSPATH_PROPERTY], or from an explicit list of jars. The embedded engine needs one small file on
+ * disk, the standard library (see [EmbeddedEngine]); it is written on first use and deleted by [close]. The engine classloader
  * is created on first use and reused; an engine can be used again after [close].
  */
 class IsolatedEngine private constructor(private val source: Source) : AutoCloseable {
