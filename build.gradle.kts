@@ -13,8 +13,9 @@ plugins {
 // Parts of the Kotlin compiler that the K1 analysis never loads: code generation, the K2 frontend and the
 // JS, Wasm and Native backends. The shaded engine and CLI jars leave them out. The list is deliberate:
 // pruning by what one run happened to load silently changed results on other inputs.
-// The last entry is a bundled library, not a compiler part: the IntelliJ platform's tracing API (OpenTelemetry), which
-// no class of the compiler jar references. Leaving it out also leaves its advisories out of what we ship.
+// The last two entries are bundled libraries, not compiler parts: the IntelliJ platform's tracing API (OpenTelemetry),
+// which no class of the compiler jar references, and lz4-java (with its native libraries), which only IntelliJ's
+// persistent map classes use. Leaving them out also leaves their advisories out of what we ship.
 extra["k1UnusedCompilerParts"] = listOf(
     "org/jetbrains/kotlin/fir/**",
     "org/jetbrains/kotlin/backend/**",
@@ -24,6 +25,7 @@ extra["k1UnusedCompilerParts"] = listOf(
     "org/jetbrains/kotlin/wasm/**",
     "org/jetbrains/kotlin/konan/**",
     "org/jetbrains/kotlin/io/opentelemetry/**",
+    "org/jetbrains/kotlin/net/jpountz/**",
 )
 
 allprojects {

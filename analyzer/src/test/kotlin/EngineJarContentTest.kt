@@ -33,6 +33,13 @@ class EngineJarContentTest {
         "org/jetbrains/kotlin/konan/",
     )
 
+    // Libraries that the IntelliJ platform code in the compiler jar bundles and that the analysis never reaches:
+    // OpenTelemetry (tracing) and lz4-java with its native libraries (the compression of IntelliJ's persistent maps).
+    private val unusedLibraries = listOf(
+        "org/jetbrains/kotlin/io/opentelemetry/",
+        "org/jetbrains/kotlin/net/jpountz/",
+    )
+
     // The shaded engine jar that the build embeds; PackagedJarTest checks the packaged analyzer jar the same way.
     private fun engineEntries(): List<String> =
         ZipFile(File(System.getProperty("ktm.engine.jar"))).use { zip -> zip.entries().asSequence().map { it.name }.toList() }
@@ -48,10 +55,12 @@ class EngineJarContentTest {
     }
 
     @Test
-    fun `the engine leaves out the bundled OpenTelemetry that no class of the compiler uses`() {
+    fun `the engine leaves out the bundled libraries that no class of the compiler uses`() {
         val entries = engineEntries()
 
-        assertEquals(emptyList<String>(), entries.filter { it.startsWith("org/jetbrains/kotlin/io/opentelemetry/") })
+        val leftovers = unusedLibraries.filter { prefix -> entries.any { it.startsWith(prefix) } }
+
+        assertEquals(emptyList<String>(), leftovers)
         assertTrue(entries.any { it.startsWith("org/jetbrains/kotlin/io/") }, "the compiler's own io package must stay")
     }
 
