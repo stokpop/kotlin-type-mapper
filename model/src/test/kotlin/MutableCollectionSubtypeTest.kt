@@ -96,10 +96,19 @@ class MutableCollectionSubtypeTest {
         typeHierarchy = hierarchy,
     )
 
+    private val readOnlyTypes = listOf(
+        "kotlin.collections.Collection",
+        "kotlin.collections.List",
+        "kotlin.collections.Set",
+        "kotlin.collections.Map",
+        "kotlin.collections.Iterable",
+        "kotlin.collections.Iterator",
+    )
+
     @Test
     fun `a Kotlin Mutable type accepts the same subtypes as the Java type`() {
         pairs.forEach { (mutable, java) ->
-            receivers.forEach { receiver ->
+            receivers.filterNot { it in readOnlyTypes }.forEach { receiver ->
                 assertEquals(ast.isSupertypeOf(java, receiver), ast.isSupertypeOf(mutable, receiver), "isSupertypeOf $mutable / $java for $receiver")
             }
         }
@@ -126,6 +135,33 @@ class MutableCollectionSubtypeTest {
         assertFalse(ast.isSupertypeOf("kotlin.collections.List", "kotlin.collections.MutableList"), "pairwise, as documented")
         assertTrue(ast.isSupertypeOf("kotlin.collections.List", "java.util.ArrayList"))
         assertTrue(ast.isSupertypeOf("java.util.List", "kotlin.collections.MutableList"))
+    }
+
+    @Test
+    fun `a read-only Kotlin collection type is not a Mutable type`() {
+        val mutableTypes = pairs.map { it.first }
+        readOnlyTypes.forEach { readOnly ->
+            mutableTypes.forEach { mutable ->
+                assertFalse(ast.isSupertypeOf(mutable, readOnly), "isSupertypeOf $mutable, $readOnly")
+                assertFalse(ast.isSupertypeOf(mutable, "$readOnly?"), "isSupertypeOf $mutable, $readOnly?")
+                assertFalse(ast.isSupertypeOf(mutable, "$readOnly<kotlin.String>"), "isSupertypeOf $mutable, $readOnly<kotlin.String>")
+            }
+        }
+    }
+
+    @Test
+    fun `a read-only Kotlin type still matches the Java type and its own name`() {
+        assertTrue(ast.isSupertypeOf("java.util.List", "kotlin.collections.List"))
+        assertTrue(ast.isSupertypeOf("kotlin.collections.List", "kotlin.collections.List"))
+        assertTrue(ast.isSupertypeOf("kotlin.collections.Collection", "kotlin.collections.List"))
+    }
+
+    @Test
+    fun `a Mutable type still accepts the Java and the Mutable types, and the classes that implement them`() {
+        assertTrue(ast.isSupertypeOf("kotlin.collections.MutableList", "java.util.List"))
+        assertTrue(ast.isSupertypeOf("kotlin.collections.MutableList", "kotlin.collections.MutableList"))
+        assertTrue(ast.isSupertypeOf("kotlin.collections.MutableCollection", "kotlin.collections.MutableList"))
+        assertTrue(ast.isSupertypeOf("kotlin.collections.MutableList", "java.util.ArrayList"))
     }
 
     @Test
@@ -188,10 +224,18 @@ class MutableCollectionSubtypeTest {
         val mutable = "kotlin.collections.MutableCollection"
         val java = "java.util.Collection"
 
-        assertTrue(readOnlyAst.isSupertypeOf(mutable, "kotlin.collections.Collection"))
-        assertEquals(readOnlyAst.callsOnReceiverSubtype(java), readOnlyAst.callsOnReceiverSubtype(mutable))
-        assertEquals(readOnlyAst.callsReturningSubtype(java), readOnlyAst.callsReturningSubtype(mutable))
-        assertEquals(2, readOnlyAst.callsOnReceiverSubtype(mutable).size)
+        assertFalse(readOnlyAst.isSupertypeOf(mutable, "kotlin.collections.Collection"), "a read-only receiver is not a Mutable type")
+        assertTrue(readOnlyAst.isSupertypeOf(java, "kotlin.collections.Collection"))
+        assertEquals(2, readOnlyAst.callsOnReceiverSubtype(java).size)
+        assertEquals(2, readOnlyAst.callsReturningSubtype(java).size)
+        assertEquals(
+            listOf("kotlin.collections.MutableList.size"),
+            readOnlyAst.callsOnReceiverSubtype(mutable).map { it.calleeFqName },
+        )
+        assertEquals(
+            listOf("kotlin.collections.MutableList.size"),
+            readOnlyAst.callsReturningSubtype(mutable).map { it.calleeFqName },
+        )
         assertEquals(
             listOf("kotlin.collections.MutableList.size"),
             readOnlyAst.callsOnReceiverSubtype("kotlin.collections.MutableList").map { it.calleeFqName },
