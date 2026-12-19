@@ -210,10 +210,12 @@ tasks.register("verifyLicenseFiles") {
         val inventory = thirdPartyComponents()
         val reviewedAgainst = (JsonSlurper().parse(thirdPartyInventory) as Map<*, *>)["reviewedAgainstKotlin"]
         val inventoried = inventory.flatMap { (it["packages"] as List<*>).map { p -> p as String } }
-        // Roots under which the compiler jars relocate the libraries they bundle. A relocated library sits in a package
-        // below the root (org/jetbrains/kotlin/io/opentelemetry/...); a class directly in the root package, such as
-        // org/jetbrains/kotlin/io/PathUtilsKt, is the compiler's own code (the compiler has had its own io package since 2.4.20).
-        val relocatedRoot = Regex("^org/jetbrains/kotlin/(com|org|it|net|io|javax|one|gnu|fi|jakarta|sun|dev|okio)/[^/]+/.*")
+        // Roots under which the compiler jars relocate the libraries they bundle. A library can have its own top-level
+        // package equal to a root (okio becomes org/jetbrains/kotlin/okio/...), so under most roots every entry counts. Only
+        // under io a class directly in the root package, such as org/jetbrains/kotlin/io/PathUtilsKt, is the compiler's
+        // own code (the compiler has had its own io package since 2.4.20); there a relocated library sits in a package
+        // below the root (org/jetbrains/kotlin/io/opentelemetry/...).
+        val relocatedRoot = Regex("^org/jetbrains/kotlin/((com|org|it|net|javax|one|gnu|fi|jakarta|sun|dev|okio)/.*|io/[^/]+/.*)")
         val expectedLicense = rootProject.file("LICENSE").readText()
         val problems = mutableListOf<String>()
         licenseCarryingJars.forEach { (path, task) ->
