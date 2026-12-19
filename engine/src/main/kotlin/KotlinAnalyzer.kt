@@ -37,6 +37,8 @@ import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.config.JVMConfigurationKeys
 import org.jetbrains.kotlin.config.JvmTarget
 import org.jetbrains.kotlin.descriptors.ModuleDescriptor
+import org.jetbrains.kotlin.descriptors.resolveClassByFqName
+import org.jetbrains.kotlin.incremental.components.NoLookupLocation
 import org.jetbrains.kotlin.diagnostics.Errors
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.psi.KtFile
@@ -271,12 +273,16 @@ fun extractUnresolvedReferences(
     }
 
     // Kotlin compiler never emits UNRESOLVED_REFERENCE for wildcard imports (import x.*).
-    // Use the ModuleDescriptor to check whether each star-imported package actually exists.
+    // Use the ModuleDescriptor to check whether each star-imported package or class actually exists: `import x.Class.*`
+    // is valid and imports the nested classes of a class and the entries of an enum. For an object the compiler reports
+    // its own error (CANNOT_ALL_UNDER_IMPORT_FROM_SINGLETON), so there this only checks that the target exists, not that
+    // the import is legal.
     for (import in ktFile.importDirectives) {
         if (!import.isAllUnder) continue
         val fqName = import.importedFqName ?: continue
         val pkg = moduleDescriptor.getPackage(FqName(fqName.asString()))
-        if (!packageExistsOnClasspath(pkg)) {
+        val isClass = moduleDescriptor.resolveClassByFqName(fqName, NoLookupLocation.FROM_IDE) != null
+        if (!isClass && !packageExistsOnClasspath(pkg)) {
             val offset = import.textRange.startOffset
             result.add(
                 UnresolvedReferenceAst(
@@ -292,15 +298,17 @@ fun extractUnresolvedReferences(
 }
 
 /**
- * Returns true if [pkg] exists on the classpath, i.e. it contains at least one classifier
- * (class, interface, or object).
+ * Returns true if [pkg] exists on the classpath, i.e. it contains at least one classifier (class, interface or object),
+ * function or property. A package that has only top-level functions or properties is a real package.
  *
  * [ModuleDescriptor.getPackage] never returns null — it always produces a [PackageViewDescriptor],
  * even for packages that are not present on the classpath. Querying its member scope for
- * contributed classifiers is the only reliable way to distinguish a real package from a phantom one.
+ * contributed members is the only reliable way to distinguish a real package from a phantom one.
  */
 private fun packageExistsOnClasspath(pkg: org.jetbrains.kotlin.descriptors.PackageViewDescriptor): Boolean =
-    pkg.memberScope.getContributedDescriptors(DescriptorKindFilter.CLASSIFIERS).isNotEmpty()
+    listOf(DescriptorKindFilter.CLASSIFIERS, DescriptorKindFilter.CALLABLES).any { kinds ->
+        pkg.memberScope.getContributedDescriptors(kinds).isNotEmpty()
+    }
 
 private fun sha256(bytes: ByteArray): String {
     return MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
