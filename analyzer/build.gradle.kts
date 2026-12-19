@@ -97,7 +97,7 @@ testing {
             dependencies {
                 implementation(files(tasks.jar))
                 implementation(project(":model"))
-                implementation("org.jetbrains.kotlin:kotlin-stdlib:2.4.10")
+                implementation("org.jetbrains.kotlin:kotlin-stdlib:2.4.21")
                 implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
             }
         }

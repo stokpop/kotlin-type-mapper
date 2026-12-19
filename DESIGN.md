@@ -134,8 +134,12 @@ The engine uses the **K1 analysis API** (`KotlinCoreEnvironment`, `TopDownAnalyz
 `CliBindingTrace`), the programmatic compiler internals from `kotlin-compiler-embeddable`. The project
 itself compiles with Kotlin 2.x (K2 compiler), but the analysis pipeline invoked at runtime is K1.
 
-The K1 API is marked `@K1Deprecation` in `kotlin-compiler-embeddable` 2.x. Kotlin 2.4.20 already turns
-its use into an opt-in error, so the Kotlin version is pinned to 2.4.10. The K2 Analysis API
+The K1 API is marked `@K1Deprecation` in `kotlin-compiler-embeddable` 2.x. Since Kotlin 2.4.20 its use is an
+opt-in error, so the `:engine` module opts in to `K1Deprecation`, `CoreEnvironmentDeprecation`, `MessageCollectorAccess`
+and `ExperimentalCompilerApi` (`engine/build.gradle.kts`). The engine is built and tested against Kotlin 2.4.21 (PMD's
+`pmd-kotlin` tests, a `pmd check` run and the IntelliJ platform smoke test gave the same results as on 2.4.10). Later
+Kotlin versions can remove more of the K1 API, so each Kotlin update has to be tried against the engine tests and the
+licence inventory. The K2 Analysis API
 (`KaSession` / `analyze {}`) is a different programming model; it can replace this engine because the
 public API does not expose it (see below). The model (`TypedAst`, `TypeHierarchy`, `SignatureMatcher`,
 the queries) is independent of the engine, and a replacement engine must produce the same `TypedAst`
@@ -173,9 +177,12 @@ Isolated execution:
   byte-identical to loading a plain jar file, and no measurable difference in time.
 - Two things on disk remain, because the compiler reads them by path: the plain Kotlin standard library
   (`ktm-support/stdlib.jar`) that the analysed code sees, and a small jar with the compiler's
-  `META-INF/extensions/*.xml` descriptors (`ktm-support/plugin-root.jar`). The compiler looks for the descriptors
-  in the jar its classes come from, which is not a jar root when they are loaded in place, so the engine sets
-  `CLIConfigurationKeys.INTELLIJ_PLUGIN_ROOT` to the second file. Both are copied to a directory from
+  `META-INF/extensions/*.xml` descriptors (`ktm-support/plugin-root.jar`). Kotlin 2.4.10 looked for the descriptors
+  in the jar its classes come from, which is not a jar root when they are loaded in place, so the engine set
+  `CLIConfigurationKeys.INTELLIJ_PLUGIN_ROOT` to the second file. That key is gone in Kotlin 2.4.20 and later; the
+  environment reads its extensions from `FrontendConfigurationKeys.EXTENSIONS_STORAGE`, which the engine sets to an empty
+  storage (no compiler plugins are used), so `plugin-root.jar` is written but no longer read. Removing it and the
+  `pluginRoot` arguments is a follow-up. Both are copied to a directory from
   `Files.createTempDirectory` (random name, `rwx------` on POSIX) when the engine is first used and deleted by
   `IsolatedEngine.close()`. They are data for the compiler, not code that runs, and the directory is private to one
   engine, so there is no shared cache and no need for ownership checks, digests, locks or sweeps. If the temp
