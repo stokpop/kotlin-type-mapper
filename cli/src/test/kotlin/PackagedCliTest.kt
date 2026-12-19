@@ -49,12 +49,13 @@ class PackagedCliTest {
     }
 
     @Test
-    fun `the jar leaves out the bundled OpenTelemetry that no class of the compiler uses`() {
+    fun `the jar leaves out the bundled libraries that no class of the compiler uses`() {
         ZipFile(cliJar()).use { zip ->
             val names = zip.entries().asSequence().map { it.name }.toList()
 
-            assertEquals(emptyList<String>(), names.filter { it.startsWith("org/jetbrains/kotlin/io/opentelemetry/") })
-            assertTrue(names.any { compilerOwnIoClass.matches(it) }, "only the library is left out, not the compiler's own classes directly in the io package")
+            val leftovers = listOf("org/jetbrains/kotlin/io/opentelemetry/", "org/jetbrains/kotlin/net/jpountz/").filter { prefix -> names.any { it.startsWith(prefix) } }
+            assertEquals(emptyList<String>(), leftovers)
+            assertTrue(names.any { compilerOwnIoClass.matches(it) }, "only the libraries are left out, not the compiler's own classes directly in the io package")
         }
     }
 

@@ -85,11 +85,13 @@ class PackagedJarTest {
     }
 
     @Test
-    fun `the engine entries leave out the bundled OpenTelemetry that no class of the compiler uses`() {
+    fun `the engine entries leave out the bundled libraries that no class of the compiler uses`() {
         ZipFile(analyzerJar()).use { zip ->
             val names = zip.entries().asSequence().map { it.name }.toList()
 
-            assertEquals(emptyList<String>(), names.filter { it.startsWith("ktm-engine/org/jetbrains/kotlin/io/opentelemetry/") })
+            val leftovers = listOf("org/jetbrains/kotlin/io/opentelemetry/", "org/jetbrains/kotlin/net/jpountz/")
+                .filter { prefix -> names.any { it.startsWith("ktm-engine/$prefix") } }
+            assertEquals(emptyList<String>(), leftovers)
             assertTrue(names.any { it.startsWith("ktm-engine/org/jetbrains/kotlin/psi/") }, "the compiler itself is still there")
             assertTrue(
                 names.any { Regex("ktm-engine/org/jetbrains/kotlin/io/[^/]+\\.class").matches(it) },

@@ -52,26 +52,6 @@
       ]
     },
     {
-      "name": "lz4-java",
-      "license": "Apache-2.0",
-      "url": "https://github.com/lz4/lz4-java",
-      "packages": [
-        "org/jetbrains/kotlin/net/jpountz/"
-      ],
-      "note": "The Java wrapper. The native libraries inside it are listed as their own component."
-    },
-    {
-      "name": "LZ4 native library (inside lz4-java)",
-      "license": "BSD-2-Clause",
-      "url": "https://github.com/lz4/lz4",
-      "packages": [
-        "org/jetbrains/kotlin/net/jpountz/util/linux/",
-        "org/jetbrains/kotlin/net/jpountz/util/win32/"
-      ],
-      "licenseText": "lz4-native-BSD-2-Clause.txt",
-      "note": "Native libraries for Linux and Windows, built from the LZ4 C library."
-    },
-    {
       "name": "StreamEx",
       "license": "Apache-2.0",
       "url": "https://github.com/amaembo/streamex",

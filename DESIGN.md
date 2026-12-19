@@ -244,11 +244,19 @@ Limits and not verified:
   fixture to `java.lang` (measured), so nothing outside the listed packages is pruned. `PackagedCliTest` runs the built
   CLI jar on that fixture, with an explicit empty classpath, and checks that the pruned packages are absent. `EngineJarContentTest`
   pins the list. A K2 engine needs `fir` again.
-- The jars also leave out the bundled OpenTelemetry API (75 classes under `org/jetbrains/kotlin/io/opentelemetry/`, version
-  1.41.0, which has two advisories). It is the IntelliJ platform's tracing API, a library and not a compiler part. No class
-  of `kotlin-compiler-embeddable` 2.4.21 references it (scanned), and an analysis of the engine's own sources loaded
-  10,133 classes and none of it. It is on the same explicit list. If a later Kotlin version references it, the engine
-  fails with a `NoClassDefFoundError` when the class is first used, and this entry and its inventory entry come back.
+- The jars also leave out two bundled libraries that the IntelliJ platform code in the compiler jar carries and the analysis
+  never reaches. They are libraries and not compiler parts, on the same explicit list:
+  - The OpenTelemetry API (75 classes under `org/jetbrains/kotlin/io/opentelemetry/`, version 1.41.0, two advisories), the
+    platform's tracing API. No class of `kotlin-compiler-embeddable` 2.4.21 references it (scanned).
+  - lz4-java (57 classes under `org/jetbrains/kotlin/net/jpountz/`, version 1.7.1, eight advisories), with its native
+    libraries for Linux and Windows. One class references it, IntelliJ's `CompressionUtil`, and only three platform classes
+    use that one: `CompressedAppendableFile`, `PersistentMapWal` and `PersistentMapWalPlayer`, the compression of its persistent
+    maps. No Kotlin compiler class outside `com/intellij/util/io` uses them. The K1 analysis keeps no persistent cache;
+    Kotlin's incremental compilation caches are a different mechanism and not in this jar. Those four classes stay in the
+    jar with a reference to a class that is not there; they are never loaded.
+  An analysis of the engine's own sources through the CLI loaded 10,133 classes, none of them from these libraries or
+  from the platform classes above. If a later Kotlin version uses one of them, the engine fails with a
+  `NoClassDefFoundError` when the class is first used, and its entry and inventory entry come back.
 - After an analysis the engine may leave non-daemon threads of the compiler's application layer alive;
   callers that rely on the JVM ending on its own must call `System.exit`. Not measured for the K1 engine.
 

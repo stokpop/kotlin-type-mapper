@@ -33,6 +33,13 @@ class EngineJarContentTest {
         "org/jetbrains/kotlin/konan/",
     )
 
+    // Libraries that the IntelliJ platform code in the compiler jar bundles and that the analysis never reaches:
+    // OpenTelemetry (tracing) and lz4-java with its native libraries (the compression of IntelliJ's persistent maps).
+    private val unusedLibraries = listOf(
+        "org/jetbrains/kotlin/io/opentelemetry/",
+        "org/jetbrains/kotlin/net/jpountz/",
+    )
+
     // A class directly in org/jetbrains/kotlin/io is the compiler's own; a relocated library sits in a package below it (io/vavr).
     private val compilerOwnIoClass = Regex("org/jetbrains/kotlin/io/[^/]+\\.class")
 
@@ -51,10 +58,12 @@ class EngineJarContentTest {
     }
 
     @Test
-    fun `the engine leaves out the bundled OpenTelemetry that no class of the compiler uses`() {
+    fun `the engine leaves out the bundled libraries that no class of the compiler uses`() {
         val entries = engineEntries()
 
-        assertEquals(emptyList<String>(), entries.filter { it.startsWith("org/jetbrains/kotlin/io/opentelemetry/") })
+        val leftovers = unusedLibraries.filter { prefix -> entries.any { it.startsWith(prefix) } }
+
+        assertEquals(emptyList<String>(), leftovers)
         assertTrue(entries.any { compilerOwnIoClass.matches(it) }, "the compiler's own classes directly in the io package must stay")
     }
 
