@@ -37,6 +37,8 @@ import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.config.JVMConfigurationKeys
 import org.jetbrains.kotlin.config.JvmTarget
 import org.jetbrains.kotlin.descriptors.ModuleDescriptor
+import org.jetbrains.kotlin.descriptors.resolveClassByFqName
+import org.jetbrains.kotlin.incremental.components.NoLookupLocation
 import org.jetbrains.kotlin.diagnostics.Errors
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.psi.KtFile
@@ -271,12 +273,14 @@ fun extractUnresolvedReferences(
     }
 
     // Kotlin compiler never emits UNRESOLVED_REFERENCE for wildcard imports (import x.*).
-    // Use the ModuleDescriptor to check whether each star-imported package actually exists.
+    // Use the ModuleDescriptor to check whether each star-imported package or class actually exists: `import x.Class.*`
+    // is valid and imports the nested classes of a class, the entries of an enum and the members of an object.
     for (import in ktFile.importDirectives) {
         if (!import.isAllUnder) continue
         val fqName = import.importedFqName ?: continue
         val pkg = moduleDescriptor.getPackage(FqName(fqName.asString()))
-        if (!packageExistsOnClasspath(pkg)) {
+        val isClass = moduleDescriptor.resolveClassByFqName(fqName, NoLookupLocation.FROM_IDE) != null
+        if (!isClass && !packageExistsOnClasspath(pkg)) {
             val offset = import.textRange.startOffset
             result.add(
                 UnresolvedReferenceAst(

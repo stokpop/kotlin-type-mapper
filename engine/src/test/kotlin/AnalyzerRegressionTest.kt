@@ -15,6 +15,7 @@
  */
 import nl.stokpop.typemapper.engine.analyzeKotlinProject
 import nl.stokpop.typemapper.model.implementorsOf
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
@@ -119,6 +120,54 @@ class AnalyzerRegressionTest {
         assertTrue(
             refs.none { it == "kotlin.collections.*" },
             "Expected kotlin.collections.* NOT to be reported as unresolved, got: $refs"
+        )
+    }
+
+    /**
+     * `import pkg.Class.*` is valid Kotlin: it imports the nested classes of a class, the entries of an enum and the
+     * members of an object, so a class is not a missing package.
+     */
+    @Test
+    fun `star import of a class is not reported as unresolved reference`() {
+        val srcRoot = tempDir.resolve("src-star-class").toFile().apply { mkdirs() }
+        File(srcRoot, "Domain.kt").writeText(
+            """
+            package com.example.domain
+
+            sealed class Result {
+                class Success(val value: Int) : Result()
+                class Failure(val reason: String) : Result()
+            }
+
+            enum class Color { RED, GREEN }
+
+            object Settings {
+                const val LIMIT = 10
+            }
+            """.trimIndent() + "\n"
+        )
+        File(srcRoot, "Use.kt").writeText(
+            """
+            package com.example
+
+            import com.example.domain.Result.*
+            import com.example.domain.Color.*
+            import com.example.domain.Settings.*
+            import java.util.Map.*
+            import com.example.domain.Missing.*
+            import com.example.nonexistent.*
+
+            fun use(result: Result): Int = if (result is Success) result.value else 0
+            """.trimIndent() + "\n"
+        )
+
+        val ast = analyzeKotlinProject(srcRoot)
+        val refs = ast.files.flatMap { it.unresolvedReferences }.map { it.name }
+
+        assertEquals(
+            listOf("com.example.domain.Missing.*", "com.example.nonexistent.*"),
+            refs.filter { it.endsWith(".*") }.sorted(),
+            "only the imports of something that does not exist are unresolved, got: $refs"
         )
     }
 
