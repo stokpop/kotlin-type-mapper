@@ -33,8 +33,8 @@ import java.nio.file.Path
  * caller's own model classes.
  *
  * The engine is loaded from the entries embedded in this library, or from the jars of
- * [ENGINE_CLASSPATH_PROPERTY], or from an explicit list of jars. The embedded engine needs two small files on
- * disk (see [EmbeddedEngine]); they are written on first use and deleted by [close]. The engine classloader
+ * [ENGINE_CLASSPATH_PROPERTY], or from an explicit list of jars. The embedded engine needs one small file on
+ * disk, the standard library (see [EmbeddedEngine]); it is written on first use and deleted by [close]. The engine classloader
  * is created on first use and reused; an engine can be used again after [close].
  */
 class IsolatedEngine private constructor(private val source: Source) : AutoCloseable {
@@ -142,7 +142,7 @@ class IsolatedEngine private constructor(private val source: Source) : AutoClose
         Thread.currentThread().contextClassLoader = loader
         try {
             val files = synchronized(this) { support }
-            return invokeEngineEntry(loader, method, parameterTypes, arguments.toList(), files?.stdlib?.toString() ?: "", files?.pluginRoot?.toString() ?: "")
+            return invokeEngineEntry(loader, method, parameterTypes, arguments.toList(), files?.stdlib?.toString() ?: "")
         } finally {
             Thread.currentThread().contextClassLoader = previous
         }
@@ -200,8 +200,7 @@ internal const val ENGINE_ENTRY_CLASS = "nl.stokpop.typemapper.engine.EngineEntr
 
 /**
  * Calls a static method of the engine entry that is loaded by [loader]. [stdlib] is the Kotlin standard library jar that
- * the analysed code sees and [pluginRoot] the jar with the compiler's descriptors; an empty string means the jar the
- * engine runs from. JDK exceptions of the analysis (for example an invalid argument) are rethrown as they are; any
+ * the analysed code sees; an empty string means the jar the engine runs from. JDK exceptions of the analysis (for example an invalid argument) are rethrown as they are; any
  * other failure is wrapped.
  */
 internal fun invokeEngineEntry(
@@ -210,12 +209,11 @@ internal fun invokeEngineEntry(
     parameterTypes: List<Class<*>>,
     arguments: List<Any>,
     stdlib: String,
-    pluginRoot: String,
 ): String {
     val entry = loader.loadClass(ENGINE_ENTRY_CLASS)
-    val target = entry.getMethod(method, String::class.java, String::class.java, *parameterTypes.toTypedArray())
+    val target = entry.getMethod(method, String::class.java, *parameterTypes.toTypedArray())
     try {
-        return target.invoke(null, stdlib, pluginRoot, *arguments.toTypedArray()) as String
+        return target.invoke(null, stdlib, *arguments.toTypedArray()) as String
     } catch (e: InvocationTargetException) {
         val cause = e.targetException
         if (cause.javaClass.classLoader == null) {

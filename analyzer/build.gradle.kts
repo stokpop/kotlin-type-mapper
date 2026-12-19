@@ -31,17 +31,6 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-// The compiler's extension descriptors as a small jar: the compiler reads them by path, so they are written to disk
-// when the engine starts (see EmbeddedEngine).
-val pluginRootJar by tasks.registering(Zip::class) {
-    dependsOn(engineJar)
-    from({ engineJar.files.map { zipTree(it) } }) {
-        include("META-INF/extensions/*.xml")
-    }
-    archiveFileName.set("plugin-root.jar")
-    destinationDirectory.set(layout.buildDirectory.dir("ktm-support"))
-}
-
 tasks.processResources {
     dependsOn(engineJar)
     // The engine's entries are stored as they are under ktm-engine/, so IsolatedEngine can load them in place.
@@ -53,9 +42,6 @@ tasks.processResources {
     from(stdlibJar) {
         into("ktm-support")
         rename { "stdlib.jar" }
-    }
-    from(pluginRootJar) {
-        into("ktm-support")
     }
     // The embedded engine is third-party code: carry its licence report in the analyzer jar too.
     dependsOn(":engine:generateLicenseReport")

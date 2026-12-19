@@ -175,16 +175,14 @@ Isolated execution:
   `ktm-engine/engine.marker`, so it works for a jar (`jar:file:...!/ktm-engine/`) and for a directory of build output.
   `IsolatedEngine` loads the engine with a `URLClassLoader` on that URL. Measured with the same engine: output
   byte-identical to loading a plain jar file, and no measurable difference in time.
-- Two things on disk remain, because the compiler reads them by path: the plain Kotlin standard library
-  (`ktm-support/stdlib.jar`) that the analysed code sees, and a small jar with the compiler's
-  `META-INF/extensions/*.xml` descriptors (`ktm-support/plugin-root.jar`). Kotlin 2.4.10 looked for the descriptors
-  in the jar its classes come from, which is not a jar root when they are loaded in place, so the engine set
-  `CLIConfigurationKeys.INTELLIJ_PLUGIN_ROOT` to the second file. That key is gone in Kotlin 2.4.20 and later; the
-  environment reads its extensions from `FrontendConfigurationKeys.EXTENSIONS_STORAGE`, which the engine sets to an empty
-  storage (no compiler plugins are used), so `plugin-root.jar` is written but no longer read. Removing it and the
-  `pluginRoot` arguments is a follow-up. Both are copied to a directory from
+- One thing on disk remains, because the compiler reads it by path: the plain Kotlin standard library
+  (`ktm-support/stdlib.jar`) that the analysed code sees. (Kotlin 2.4.10 also needed a small jar with the compiler's
+  `META-INF/extensions/*.xml` descriptors, because it looked for them in the jar its classes come from, which is not a
+  jar root when they are loaded in place. Kotlin 2.4.20 and later read their extensions from
+  `FrontendConfigurationKeys.EXTENSIONS_STORAGE`, which the engine sets to an empty storage because no compiler plugins
+  are used, so that jar and the `pluginRoot` arguments were removed.) The file is copied to a directory from
   `Files.createTempDirectory` (random name, `rwx------` on POSIX) when the engine is first used and deleted by
-  `IsolatedEngine.close()`. They are data for the compiler, not code that runs, and the directory is private to one
+  `IsolatedEngine.close()`. It is data for the compiler, not code that runs, and the directory is private to one
   engine, so there is no shared cache and no need for ownership checks, digests, locks or sweeps. If the temp
   directory is not writable the analysis fails with an `IllegalStateException` that names `java.io.tmpdir` and
   `typemapper.engine.classpath`; an explicit engine jar needs no files.
@@ -201,8 +199,8 @@ Isolated execution:
   analysis (the lock is not upgradable). Not done: closing an idle engine after a timeout.
 - The analysed code sees `stdlib.jar` as its standard library, not the engine (review of PR 40). Otherwise the
   engine would be the analysis classpath, and a project could resolve the bundled compiler, coroutines and
-  serialization classes, ahead of its own versions. The engine takes the two paths as explicit `stdlib` and
-  `pluginRoot` arguments of `EngineEntry`; an empty string keeps the old rule (the jar the engine runs from:
+  serialization classes, ahead of its own versions. The engine takes the path as an explicit `stdlib`
+  argument of `EngineEntry`; an empty string keeps the old rule (the jar the engine runs from:
   in-process, tests, the CLI, an explicit `typemapper.engine.classpath`).
 - Tools see the jar: it holds about 34,000 class entries at paths that do not match their packages. The JetBrains
   Plugin Verifier walks every `.class` entry of every jar but verifies only the jars that contain classes referenced
