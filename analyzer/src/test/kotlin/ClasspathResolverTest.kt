@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import nl.stokpop.typemapper.analyzer.classpathEntries
 import nl.stokpop.typemapper.analyzer.resolveProjectClasspath
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -102,5 +103,14 @@ class ClasspathResolverTest {
 
         assertTrue("b/build/classes/java/main" in classpath, "the compiled classes of b are missing from $classpath")
         assertEquals(classpath.distinct(), classpath, "an entry must be listed once")
+    }
+
+    @Test
+    fun `an empty classpath has no entries, and an empty piece is skipped`() {
+        val separator = File.pathSeparator
+
+        assertEquals(emptyList<File>(), classpathEntries(""), "an empty classpath, such as the one of a parent POM")
+        assertEquals(emptyList<File>(), classpathEntries("  \n"), "a blank classpath")
+        assertEquals(listOf(File("a.jar"), File("b.jar")), classpathEntries("a.jar$separator$separator" + "b.jar\n"), "an empty piece in the middle")
     }
 }

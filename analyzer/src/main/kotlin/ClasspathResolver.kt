@@ -73,11 +73,14 @@ private fun resolveMavenClasspath(projectRoot: File, includeScope: String): List
         "-Dmdep.outputFile=${outputDir.absolutePath}/\${project.artifactId}.classpath",
         "-DincludeScope=$includeScope")
     return outputDir.listFiles()
-        ?.flatMap { f -> f.readText().trim().split(File.pathSeparator).map(::File) }
+        ?.flatMap { f -> classpathEntries(f.readText()) }
         ?.filter { it.exists() }
         ?.distinct()
         ?: emptyList()
 }
+
+/** The entries of a path-separated classpath. An empty piece is skipped: it would be the working directory, and a module without dependencies, such as a parent POM, has an empty classpath file. */
+internal fun classpathEntries(text: String): List<File> = text.trim().split(File.pathSeparator).filter { it.isNotBlank() }.map(::File)
 
 private fun runCommand(workDir: File, vararg command: String): String {
     val process = ProcessBuilder(*command).directory(workDir).redirectErrorStream(true).start()
@@ -99,7 +102,7 @@ private fun parseClasspathOutput(output: String, marker: String): List<File> =
 private fun parseAllClasspathOutput(output: String, marker: String): List<File> =
     output.lines()
         .filter { it.startsWith(marker) }
-        .flatMap { it.removePrefix(marker).split(File.pathSeparator).map(::File) }
+        .flatMap { classpathEntries(it.removePrefix(marker)) }
         .filter { it.exists() }
         .distinct()
 
