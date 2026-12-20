@@ -51,7 +51,11 @@ class PackagedJarReleaseTest {
                 out.setLevel(Deflater.BEST_SPEED)
                 for (entry in zip.entries()) {
                     out.putNextEntry(ZipEntry(entry.name))
-                    if (entry.name == "ktm-engine/engine.marker") out.write(content.toByteArray()) else zip.getInputStream(entry).use { it.copyTo(out) }
+                    if (entry.name == "ktm-engine/engine.marker") {
+                        out.write(content.toByteArray())
+                    } else {
+                        zip.getInputStream(entry).use { it.copyTo(out) }
+                    }
                     out.closeEntry()
                 }
             }
