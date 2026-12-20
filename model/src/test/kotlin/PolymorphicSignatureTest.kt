@@ -32,7 +32,7 @@ class PolymorphicSignatureTest {
 
     private var nextLine = 1
 
-    private fun call(callee: String, receiver: String? = null, extension: String? = null, vararg arguments: String) = CallSiteAst(
+    private fun call(callee: String, receiver: String? = null, extension: String? = null, arguments: List<String> = emptyList()): CallSiteAst = CallSiteAst(
         calleeFqName = callee,
         dispatchReceiverType = receiver?.let { typeOf(it) },
         extensionReceiverType = extension?.let { typeOf(it) },
@@ -52,11 +52,11 @@ class PolymorphicSignatureTest {
                 calls = listOf(
                     call("com.example.Dog.bark", receiver = "com.example.Dog"),
                     call("com.example.Dog.eat", receiver = "com.example.Dog"),
-                    call("com.example.Dog.eat", receiver = "com.example.Dog", arguments = arrayOf("kotlin.String")),
-                    call("com.example.Dog.eat", receiver = "com.example.Dog", arguments = arrayOf("kotlin.Int")),
-                    call("com.example.Dog.eat", receiver = "com.example.Dog", arguments = arrayOf("kotlin.String", "kotlin.Int")),
+                    call("com.example.Dog.eat", receiver = "com.example.Dog", arguments = listOf("kotlin.String")),
+                    call("com.example.Dog.eat", receiver = "com.example.Dog", arguments = listOf("kotlin.Int")),
+                    call("com.example.Dog.eat", receiver = "com.example.Dog", arguments = listOf("kotlin.String", "kotlin.Int")),
                     call("com.example.Animal.sleep", receiver = "com.example.Animal"),
-                    call("com.example.Cat.eat", receiver = "com.example.Cat", arguments = arrayOf("kotlin.String")),
+                    call("com.example.Cat.eat", receiver = "com.example.Cat", arguments = listOf("kotlin.String")),
                     call("com.example.shout", extension = "com.example.Dog"),
                 ),
             ),
