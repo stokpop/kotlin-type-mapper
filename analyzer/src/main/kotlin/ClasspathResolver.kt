@@ -23,9 +23,9 @@ import java.nio.file.Files
 fun resolveProjectClasspath(projectRoot: File): List<File> = when {
     File(projectRoot, "settings.gradle.kts").exists() || File(projectRoot, "settings.gradle").exists()
         || File(projectRoot, "build.gradle.kts").exists() || File(projectRoot, "build.gradle").exists() ->
-        resolveGradleClasspath(projectRoot) + resolveGradleClassDirs(projectRoot)
+        (resolveGradleClasspath(projectRoot) + resolveGradleClassDirs(projectRoot)).distinct()
     File(projectRoot, "pom.xml").exists() ->
-        resolveMavenClasspath(projectRoot) + resolveMavenClassDirs(projectRoot)
+        (resolveMavenClasspath(projectRoot) + resolveMavenClassDirs(projectRoot)).distinct()
     else -> emptyList()
 }
 

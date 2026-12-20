@@ -61,6 +61,10 @@ class ClasspathResolverTest {
             }
             """.trimIndent()
         )
+        copyWrapper()
+    }
+
+    private fun copyWrapper() {
         val root = repositoryRoot()
         File(root, "gradlew").copyTo(File(project, "gradlew")).setExecutable(true)
         File(project, "gradle/wrapper").mkdirs()
@@ -82,5 +86,21 @@ class ClasspathResolverTest {
         assertTrue("file-implementation.jar" in names, "implementation file dependency missing from $names")
         assertEquals(emptyList<String>(), names.filter { it.startsWith("test-only") }, "test dependency must not be on the classpath")
         assertEquals(names.distinct(), names, "a jar must be listed once")
+    }
+
+    @Test
+    fun `the compiled classes of a module that another module depends on are listed once`() {
+        File(project, "settings.gradle.kts").writeText("rootProject.name = \"multi\"\ninclude(\"a\", \"b\")\n")
+        File(project, "build.gradle.kts").writeText("")
+        listOf("a", "b").forEach { File(project, it).mkdirs() }
+        File(project, "a/build.gradle.kts").writeText("plugins { `java-library` }\ndependencies { implementation(project(\":b\")) }\n")
+        File(project, "b/build.gradle.kts").writeText("plugins { `java-library` }\n")
+        File(project, "b/build/classes/java/main").mkdirs()
+        copyWrapper()
+
+        val classpath = resolveProjectClasspath(project).map { it.relativeTo(project).path }
+
+        assertTrue("b/build/classes/java/main" in classpath, "the compiled classes of b are missing from $classpath")
+        assertEquals(classpath.distinct(), classpath, "an entry must be listed once")
     }
 }
