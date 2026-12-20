@@ -151,49 +151,54 @@ internal fun typeMatches(expected: String, actual: String?): Boolean {
  *
  * @param sig A Kotlin signature pattern (see [KotlinSig] docs for format).
  */
-fun CallSiteAst.matchesSig(sig: String): Boolean {
-    val parsed = parseSig(sig)
+fun CallSiteAst.matchesSig(sig: String): Boolean =
+    matchesSigWith(parseSig(sig), ::typeMatches, ::typeMatches)
 
-    // Match method name: last dot-segment of calleeFqName, e.g. "kotlin.text.trim" → "trim".
-    if (parsed.methodName != "_") {
-        val calleeName = calleeFqName.substringAfterLast('.')
-        if (calleeName != parsed.methodName) {
-            return false
-        }
-    }
+/**
+ * The method name of a call matches the signature's: the last dot-segment of [CallSiteAst.calleeFqName], e.g.
+ * `kotlin.text.trim` is `trim`. `_` matches any name.
+ */
+internal fun CallSiteAst.methodNameMatches(parsed: KotlinSig): Boolean =
+    parsed.methodName == "_" || calleeFqName.substringAfterLast('.') == parsed.methodName
 
-    // Match receiver: check dispatch (member calls), extension, and constructor class.
-    // For constructors (callee ends with .<init>), the "receiver" is the class being
-    // constructed — read from the callee FQN since no dispatch/extension receiver is set.
-    // For static Java method calls (dispatch=null, extension=null), the class is the
-    // package-qualified prefix of calleeFqName (everything before the last dot).
-    if (parsed.receiverType != null) {
-        val constructorClass = constructorClassFqn()
-        val calleeClass = if (dispatchReceiverType == null && extensionReceiverType == null && constructorClass == null)
-            calleeFqName.substringBeforeLast('.') else null
-        val matches = typeMatches(parsed.receiverType, dispatchReceiverType?.toFqString())
-                   || typeMatches(parsed.receiverType, extensionReceiverType?.toFqString())
-                   || (constructorClass != null && typeMatches(parsed.receiverType, constructorClass))
-                   || (calleeClass != null && typeMatches(parsed.receiverType, calleeClass))
-        if (!matches) {
-            return false
-        }
-    }
-
-    // Match parameters: null paramTypes means "*" (skip check).
-    if (parsed.paramTypes != null) {
-        if (parsed.paramTypes.size != argumentTypes.size) {
-            return false
-        }
-        for ((expected, actual) in parsed.paramTypes.zip(argumentTypes)) {
-            if (!typeMatches(expected, actual.toFqString())) {
-                return false
-            }
-        }
-    }
-
-    return true
+/**
+ * The parameters of a call match the signature's: a null parameter list means `*` (any), otherwise the count must be
+ * the same and each argument type must pass [typeTest] with the expected type first.
+ */
+internal fun CallSiteAst.parametersMatch(parsed: KotlinSig, typeTest: (String, String?) -> Boolean): Boolean {
+    val paramTypes = parsed.paramTypes ?: return true
+    return paramTypes.size == argumentTypes.size &&
+        paramTypes.zip(argumentTypes).all { (expected, actual) -> typeTest(expected, actual.toFqString()) }
 }
+
+/**
+ * The types a call can be matched against as its receiver: the dispatch receiver (member calls), the extension receiver,
+ * the class that is constructed (the callee ends with `.<init>` and no receiver is set) and, for static Java calls
+ * without any receiver, the package-qualified prefix of the callee name.
+ */
+private fun CallSiteAst.receiverCandidates(): List<String> {
+    val constructorClass = constructorClassFqn()
+    val staticClass = if (dispatchReceiverType == null && extensionReceiverType == null && constructorClass == null) {
+        calleeFqName.substringBeforeLast('.')
+    } else {
+        null
+    }
+    return listOfNotNull(dispatchReceiverType?.toFqString(), extensionReceiverType?.toFqString(), constructorClass, staticClass)
+}
+
+/** The receiver of a call matches the signature's, or the signature has no receiver. [typeTest] gets the expected type first. */
+private fun CallSiteAst.receiverMatches(parsed: KotlinSig, typeTest: (String, String?) -> Boolean): Boolean {
+    val expected = parsed.receiverType ?: return true
+    return receiverCandidates().any { typeTest(expected, it) }
+}
+
+/** The shared matching: name, then receiver, then parameters. The matchers differ in the type tests they pass. */
+private fun CallSiteAst.matchesSigWith(
+    parsed: KotlinSig,
+    receiverTest: (String, String?) -> Boolean,
+    parameterTest: (String, String?) -> Boolean,
+): Boolean =
+    methodNameMatches(parsed) && receiverMatches(parsed, receiverTest) && parametersMatch(parsed, parameterTest)
 
 /** Convenience: filter a list of call sites to those matching the given signature. */
 fun List<CallSiteAst>.matchesSig(sig: String): List<CallSiteAst> = filter { it.matchesSig(sig) }
@@ -277,42 +282,8 @@ private fun arrayTypeMatches(elementExpected: String, actual: String): Boolean {
  * matches a Kotlin call site whose receiver is `java.util.regex.Pattern` and whose argument
  * types are `kotlin.String` and `kotlin.CharSequence`.
  */
-fun CallSiteAst.matchesSigEquivalent(sig: String): Boolean {
-    val parsed = parseSig(sig)
-
-    if (parsed.methodName != "_") {
-        val calleeName = calleeFqName.substringAfterLast('.')
-        if (calleeName != parsed.methodName) {
-            return false
-        }
-    }
-
-    if (parsed.receiverType != null) {
-        val constructorClass = constructorClassFqn()
-        val calleeClass = if (dispatchReceiverType == null && extensionReceiverType == null && constructorClass == null)
-            calleeFqName.substringBeforeLast('.') else null
-        val matches = typeMatchesEquivalent(parsed.receiverType, dispatchReceiverType?.toFqString())
-                   || typeMatchesEquivalent(parsed.receiverType, extensionReceiverType?.toFqString())
-                   || (constructorClass != null && typeMatchesEquivalent(parsed.receiverType, constructorClass))
-                   || (calleeClass != null && typeMatchesEquivalent(parsed.receiverType, calleeClass))
-        if (!matches) {
-            return false
-        }
-    }
-
-    if (parsed.paramTypes != null) {
-        if (parsed.paramTypes.size != argumentTypes.size) {
-            return false
-        }
-        for ((expected, actual) in parsed.paramTypes.zip(argumentTypes)) {
-            if (!typeMatchesEquivalent(expected, actual.toFqString())) {
-                return false
-            }
-        }
-    }
-
-    return true
-}
+fun CallSiteAst.matchesSigEquivalent(sig: String): Boolean =
+    matchesSigWith(parseSig(sig), ::typeMatchesEquivalent, ::typeMatchesEquivalent)
 
 /** Convenience: filter a list of call sites using [matchesSigEquivalent]. */
 fun List<CallSiteAst>.matchesSigEquivalent(sig: String): List<CallSiteAst> =
@@ -335,48 +306,7 @@ fun List<CallSiteAst>.matchesSigEquivalent(sig: String): List<CallSiteAst> =
  * SignatureMatcherKt.matchesSigPolymorphic(call, "java.lang.Throwable#printStackTrace(*)", ctx::isSubtypeOf);
  * ```
  */
-fun CallSiteAst.matchesSigPolymorphic(sig: String, isSubtype: java.util.function.BiPredicate<String, String>): Boolean {
+fun CallSiteAst.matchesSigPolymorphic(sig: String, isSubtype: java.util.function.BiPredicate<String, String>): Boolean =
     // Fast path: exact + java/kotlin equivalence (no hierarchy needed).
-    if (matchesSigEquivalent(sig)) {
-        return true
-    }
-
-    val parsed = parseSig(sig)
-
-    // Method name
-    if (parsed.methodName != "_") {
-        val calleeName = calleeFqName.substringAfterLast('.')
-        if (calleeName != parsed.methodName) {
-            return false
-        }
-    }
-
-    // Receiver — polymorphic check
-    if (parsed.receiverType != null) {
-        val constructorClass = constructorClassFqn()
-        val calleeClass = if (dispatchReceiverType == null && extensionReceiverType == null && constructorClass == null)
-            calleeFqName.substringBeforeLast('.') else null
-        val recv = parsed.receiverType
-        val matches = (dispatchReceiverType != null   && isSubtype.test(recv, dispatchReceiverType.toFqString()))
-                   || (extensionReceiverType != null  && isSubtype.test(recv, extensionReceiverType.toFqString()))
-                   || (constructorClass != null       && isSubtype.test(recv, constructorClass))
-                   || (calleeClass != null            && isSubtype.test(recv, calleeClass))
-        if (!matches) {
-            return false
-        }
-    }
-
-    // Parameters — exact + java/kotlin equivalence (same as matchesSigEquivalent)
-    if (parsed.paramTypes != null) {
-        if (parsed.paramTypes.size != argumentTypes.size) {
-            return false
-        }
-        for ((expected, actual) in parsed.paramTypes.zip(argumentTypes)) {
-            if (!typeMatchesEquivalent(expected, actual.toFqString())) {
-                return false
-            }
-        }
-    }
-
-    return true
-}
+    matchesSigEquivalent(sig) ||
+        matchesSigWith(parseSig(sig), { expected, actual -> actual != null && isSubtype.test(expected, actual) }, ::typeMatchesEquivalent)
