@@ -18,7 +18,7 @@ package nl.stokpop.typemapper.analyzer
 import java.io.File
 import java.nio.file.Files
 
-/** Resolves the runtime classpath for a Gradle or Maven project rooted at [projectRoot].
+/** Resolves the compile and runtime classpath for a Gradle or Maven project rooted at [projectRoot].
  *  Returns both dependency jars and the project's own compiled class directories. */
 fun resolveProjectClasspath(projectRoot: File): List<File> = when {
     File(projectRoot, "settings.gradle.kts").exists() || File(projectRoot, "settings.gradle").exists()
@@ -37,9 +37,14 @@ private fun resolveGradleClasspath(projectRoot: File): List<File> {
                 afterEvaluate {
                     tasks.register("typeMapperPrintClasspath") {
                         doLast {
-                            val cp = configurations.findByName("runtimeClasspath") ?: return@doLast
-                            println("TYPEMAPPER_CP:" + cp.resolvedConfiguration.resolvedArtifacts
-                                .joinToString(File.pathSeparator) { it.file.absolutePath })
+                            // The compile classpath holds compileOnly dependencies, the runtime classpath runtimeOnly ones.
+                            val files = listOf("compileClasspath", "runtimeClasspath")
+                                .mapNotNull { configurations.findByName(it) }
+                                .flatMap { cp -> cp.resolvedConfiguration.resolvedArtifacts.map { it.file.absolutePath } }
+                                .distinct()
+                            if (files.isNotEmpty()) {
+                                println("TYPEMAPPER_CP:" + files.joinToString(File.pathSeparator))
+                            }
                         }
                     }
                 }
@@ -54,12 +59,18 @@ private fun resolveGradleClasspath(projectRoot: File): List<File> {
 }
 
 private fun resolveMavenClasspath(projectRoot: File): List<File> {
+    // Scope runtime holds the compile and runtime dependencies, scope compile the compile, provided and system ones.
+    // Both are needed: provided dependencies are only on the compile classpath, runtime ones only on the runtime one.
+    return (resolveMavenClasspath(projectRoot, "runtime") + resolveMavenClasspath(projectRoot, "compile")).distinct()
+}
+
+private fun resolveMavenClasspath(projectRoot: File, includeScope: String): List<File> {
     // Write a separate .classpath file per module using Maven's ${project.artifactId} property,
     // then collect and merge them. This handles multi-module builds correctly.
     val outputDir = Files.createTempDirectory("typemapper-cp-").toFile().apply { deleteOnExit() }
     runCommand(projectRoot, "mvn", "-q", "dependency:build-classpath",
         "-Dmdep.outputFile=${outputDir.absolutePath}/\${project.artifactId}.classpath",
-        "-DincludeScope=runtime")
+        "-DincludeScope=$includeScope")
     return outputDir.listFiles()
         ?.flatMap { f -> f.readText().trim().split(File.pathSeparator).map(::File) }
         ?.filter { it.exists() }

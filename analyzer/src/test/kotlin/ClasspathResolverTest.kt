@@ -1,0 +1,81 @@
+/**
+ * Copyright (C) 2026 Peter Paul Bakker, Stokpop Software Solutions
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import nl.stokpop.typemapper.analyzer.resolveProjectClasspath
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.condition.DisabledOnOs
+import org.junit.jupiter.api.condition.OS
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/**
+ * The classpath that is resolved for a Gradle project must hold the types the compiler sees: the compile classpath
+ * (compileOnly dependencies too) and the runtime classpath, not the test dependencies. Runs a real Gradle build in a
+ * temporary project, with the wrapper of this repository, and local jars as dependencies so that nothing is downloaded.
+ */
+@DisabledOnOs(OS.WINDOWS, disabledReason = "the resolver starts ./gradlew, which Windows cannot run without the .bat")
+class ClasspathResolverTest {
+
+    @TempDir
+    lateinit var project: File
+
+    private fun repositoryRoot(): File =
+        generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }.first { File(it, "gradlew").exists() }
+
+    private fun emptyJar(file: File) {
+        ZipOutputStream(file.outputStream()).use { it.putNextEntry(ZipEntry("empty.txt")); it.closeEntry() }
+    }
+
+    private fun createProject() {
+        val libs = File(project, "libs").apply { mkdirs() }
+        listOf("compile-only", "implementation-dep", "runtime-only", "test-only").forEach { emptyJar(File(libs, "$it-1.0.jar")) }
+        File(project, "settings.gradle.kts").writeText("rootProject.name = \"sample\"\n")
+        File(project, "build.gradle.kts").writeText(
+            """
+            plugins { java }
+            repositories { flatDir { dirs("libs") } }
+            dependencies {
+                compileOnly("local:compile-only:1.0")
+                implementation("local:implementation-dep:1.0")
+                runtimeOnly("local:runtime-only:1.0")
+                testImplementation("local:test-only:1.0")
+            }
+            """.trimIndent()
+        )
+        val root = repositoryRoot()
+        File(root, "gradlew").copyTo(File(project, "gradlew")).setExecutable(true)
+        File(project, "gradle/wrapper").mkdirs()
+        listOf("gradle-wrapper.jar", "gradle-wrapper.properties").forEach {
+            File(root, "gradle/wrapper/$it").copyTo(File(project, "gradle/wrapper/$it"))
+        }
+    }
+
+    @Test
+    fun `the resolved classpath holds the compile and the runtime dependencies but not the test ones`() {
+        createProject()
+
+        val names = resolveProjectClasspath(project).map { it.name }
+
+        assertTrue("compile-only-1.0.jar" in names, "compileOnly dependency missing from $names")
+        assertTrue("implementation-dep-1.0.jar" in names, "implementation dependency missing from $names")
+        assertTrue("runtime-only-1.0.jar" in names, "runtimeOnly dependency missing from $names")
+        assertEquals(emptyList<String>(), names.filter { it.startsWith("test-only") }, "test dependency must not be on the classpath")
+        assertEquals(names.distinct(), names, "a jar must be listed once")
+    }
+}

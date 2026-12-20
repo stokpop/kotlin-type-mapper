@@ -62,13 +62,25 @@ After adding, reload your shell (`source ~/.bashrc`) or open a new terminal.
 ktm analyze --output result.json /path/to/src/main/kotlin
 ```
 
-Classpath jars are resolved automatically from the nearest Gradle or Maven build.
+Classpath jars are resolved automatically from the Gradle or Maven build around the sources, see [Classpath resolution](#classpath-resolution).
+
+### Classpath resolution
+
+The CLI (`ktm analyze`) and the library with `autoResolveClasspath = true` resolve the classpath of the analysed project. PMD does not use this: `pmd-kotlin` analyses with the aux classpath that PMD is given.
+
+- **Project root:** the outermost parent directory with a `settings.gradle(.kts)` or `build.gradle(.kts)`, else the outermost one with a `pom.xml`. No build file means no dependency classpath.
+- **Gradle:** runs `./gradlew` when the project root has a `gradlew`, else `gradle` from the `PATH`. It reads `compileClasspath` and `runtimeClasspath` of every project and merges them into one list, so `compileOnly` dependencies are found too.
+- **Maven:** runs `mvn` from the `PATH` (a `mvnw` is not used) for the scopes `runtime` and `compile`, so `provided` dependencies are found too.
+- **Not included:** test dependencies. Compiled class directories (`build/classes/{kotlin,java,groovy}/main`, `target/classes`) are added.
+- **One list:** in a multi-module build the classpaths of all modules are merged. A module sees the dependencies of the others.
+- **Explicit classpath:** `--classpath` (or `classpathJars`) replaces the resolution.
+- Not tested on Windows: the wrapper is started as `./gradlew`.
 
 ### Step-by-step walkthrough
 
 **Step 1 — run analysis**
 
-Point the tool at your main Kotlin sources. Classpath is auto-resolved if a `gradlew` or `mvn` wrapper is found in an ancestor directory:
+Point the tool at your main Kotlin sources. The classpath is auto-resolved from the Gradle or Maven build in an ancestor directory:
 
 ```bash
 ktm analyze --output result.json /path/to/myproject/src/main/kotlin
@@ -467,7 +479,7 @@ Each type argument has:
 | `KotlinTypeMapper.kt`, `AnalyzerApi.kt` | `:analyzer` | Public facade (`fromPaths`, `fromSources`, `analyzeKotlin*`) |
 | `EngineAccess.kt` | `:analyzer` | Chooses in-process or isolated execution |
 | `IsolatedEngine.kt`, `EmbeddedEngine.kt` | `:analyzer` | Private classloader, in-place loading of the embedded engine, its support file |
-| `ClasspathResolver.kt` | `:analyzer` | Resolves Gradle/Maven runtime classpath |
+| `ClasspathResolver.kt` | `:analyzer` | Resolves the Gradle/Maven compile and runtime classpath |
 | `EngineEntry.kt` | `:engine` | Entry point called by the analyzer; returns the result as JSON |
 | `KotlinAnalyzer.kt` | `:engine` | Compiler setup, semantic analysis, entry points |
 | `DeclarationExtractor.kt` | `:engine` | PSI visitor for declarations and annotations |
