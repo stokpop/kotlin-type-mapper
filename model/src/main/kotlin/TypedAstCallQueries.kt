@@ -55,16 +55,8 @@ fun TypedAst.callsMatchingPolymorphic(sig: String): List<CallSiteAst> {
 private fun CallSiteAst.hasReceiverAcceptedBy(accepts: (String) -> Boolean): Boolean =
     listOfNotNull(dispatchReceiverType?.fqName, extensionReceiverType?.fqName).any(accepts)
 
-private fun CallSiteAst.matchesMethodAndParameters(parsed: KotlinSig): Boolean {
-    if (parsed.methodName != "_" && calleeFqName.substringAfterLast('.') != parsed.methodName) {
-        return false
-    }
-    val paramTypes = parsed.paramTypes ?: return true
-    if (paramTypes.size != argumentTypes.size) {
-        return false
-    }
-    return paramTypes.zip(argumentTypes).all { (expected, actual) -> typeMatches(expected, actual.toFqString()) }
-}
+private fun CallSiteAst.matchesMethodAndParameters(parsed: KotlinSig): Boolean =
+    methodNameMatches(parsed) && parametersMatch(parsed, ::typeMatches)
 
 /** Polymorphic version of [callsMatchingLocated]. */
 fun TypedAst.callsMatchingPolymorphicLocated(sig: String): List<Pair<String, CallSiteAst>> {
