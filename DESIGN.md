@@ -68,6 +68,34 @@ to `int`, which is wider than in Java, and `Int?` is already treated like `Int` 
 stripped. To match a boxed type, write `kotlin.Int`. Not mapped: `void` (`kotlin.Unit`) and primitive arrays
 (`int[]` and `kotlin.IntArray`).
 
+### Nested class names: dotted and `$`
+
+A nested class has two spellings. The canonical name uses a dot (`java.util.Map.Entry`), as in source code and in the AST.
+The binary name, the one in the class file and from reflection (`Class.getName()`), uses a `$` (`java.util.Map$Entry`).
+The hierarchy data comes from reflection, so it can hold the `$` form. `typeEquivalents` returns both spellings of a name,
+so a class is found under either.
+
+`typeNamesEquivalent` does not normalize the `$` of a Kotlin name: `kotlin.collections.Map$Entry` is not a real binary
+name (at runtime it is `java.util.Map$Entry`), and the dotted form is the one that is used. The check for read-only types
+below does treat `$` as a dot, so the `$` form cannot slip past it.
+
+### Mutable and read-only collection types
+
+A Kotlin Mutable type (`kotlin.collections.MutableList`) maps to the same Java type as the read-only one (`java.util.List`).
+For a signature such as `kotlin.collections.MutableCollection#add(_)` this is wanted: it must match an `ArrayList`
+receiver, like the Java signature does. `typeAccepts` therefore lets a Mutable expected type accept every type that shares
+a Java or Kotlin equivalent name with it.
+
+That also made a read-only type match, because `kotlin.collections.List` and `kotlin.collections.MutableList` share
+`java.util.List`. `isSupertypeOf` therefore returns false when the expected type is a Mutable type and the actual type
+itself is a read-only Kotlin collection type (`List`, `Set`, `Map`, `Map.Entry`, `Collection`, `Iterable`, `Iterator`,
+`ListIterator`). Only the type itself is checked, not its supertypes: the hierarchy data names the supertypes of
+`ArrayList` with the read-only Kotlin names (`kotlin.collections.List`), and those must keep matching. The limit: a class
+that implements a read-only type has the same supertype name and still matches a Mutable type.
+
+To match a method on both read-only and mutable collections, write the Java type: `java.util.Collection#isEmpty()` matches
+a `List`, a `MutableList`, an `ArrayList`, a `Collection` and a `MutableCollection`.
+
 ### `rawTypeName` helper
 
 Strips trailing `?` (nullable marker) and generic parameters before `<`, giving the raw FQN

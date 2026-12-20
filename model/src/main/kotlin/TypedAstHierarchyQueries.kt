@@ -129,6 +129,7 @@ fun TypedAst.implementorsOf(
  * ast.isSupertypeOf("java.lang.Object",  "com.example.Anything")    // true - short-circuit
  * ast.isSupertypeOf("java.util.List",    "java.util.Set")           // false - unrelated
  * ast.isSupertypeOf("kotlin.collections.List", "kotlin.collections.MutableList") // false - pairwise only
+ * ast.isSupertypeOf("kotlin.collections.MutableList", "kotlin.collections.List") // false - a read-only type is not Mutable
  * ast.isSupertypeOf("com.example.Foo",   "com.example.Bar")         // false - unknown with no hierarchy
  * ```
  */
@@ -139,6 +140,9 @@ fun TypedAst.isSupertypeOf(expectedFqn: String, actualFqn: String): Boolean {
         return true
     }
     val rawActual = actualFqn.rawTypeName()
+    if (isMutableTypeName(rawExpected) && rawActual.replace('$', '.') in READ_ONLY_COLLECTION_TYPES) {
+        return false
+    }
     if (typeAccepts(rawExpected, rawActual)) {
         return true
     }
@@ -226,8 +230,28 @@ internal fun TypedAst.sourceClassNames(): Set<String> = classes().map { it.fqNam
  */
 internal fun typeAccepts(rawExpected: String, rawActual: String): Boolean =
     typeNamesEquivalent(rawExpected, rawActual) ||
-        (rawExpected.substringAfterLast('.').startsWith("Mutable") &&
+        (isMutableTypeName(rawExpected) &&
             typeEquivalents(rawActual).any { it in typeEquivalents(rawExpected) })
+
+private fun isMutableTypeName(rawName: String): Boolean = rawName.replace('$', '.').substringAfterLast('.').startsWith("Mutable")
+
+/**
+ * The read-only Kotlin collection types. A declared type with one of these names is not a Kotlin Mutable type, although
+ * the hierarchy data also uses these names for the Java collection types (the supertypes of `java.util.ArrayList`).
+ * [isSupertypeOf] therefore rejects a Mutable type as expected type when the actual type itself is one of these.
+ * A class that implements one of them cannot be told from `ArrayList`, which has the same supertype name in the hierarchy data, so
+ * such a class still matches a Mutable type.
+ */
+private val READ_ONLY_COLLECTION_TYPES = setOf(
+    "kotlin.collections.Collection",
+    "kotlin.collections.List",
+    "kotlin.collections.Set",
+    "kotlin.collections.Map",
+    "kotlin.collections.Iterable",
+    "kotlin.collections.Iterator",
+    "kotlin.collections.ListIterator",
+    "kotlin.collections.Map.Entry",
+)
 
 /**
  * Returns [fqn] plus its Java↔Kotlin equivalent name(s), if any. A Kotlin Mutable type (`MutableCollection`) gets
