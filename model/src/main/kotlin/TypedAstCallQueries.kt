@@ -47,39 +47,23 @@ fun TypedAst.callsMatchingPolymorphic(sig: String): List<CallSiteAst> {
     val accepts = supertypeTest(targetReceiver)
 
     return calls().filter { call ->
-        if (call.matchesSig(sig)) {
-            return@filter true
-        }
-
-        val actualReceivers = listOfNotNull(
-            call.dispatchReceiverType?.fqName,
-            call.extensionReceiverType?.fqName,
-        )
-        val receiverIsSubtype = targetHasNoTypeArguments && actualReceivers.any(accepts)
-        if (!receiverIsSubtype) {
-            return@filter false
-        }
-
-        if (parsed.methodName != "_") {
-            val calleeName = call.calleeFqName.substringAfterLast('.')
-            if (calleeName != parsed.methodName) {
-                return@filter false
-            }
-        }
-
-        if (parsed.paramTypes != null) {
-            if (parsed.paramTypes.size != call.argumentTypes.size) {
-                return@filter false
-            }
-            parsed.paramTypes.zip(call.argumentTypes).forEach { (exp, act) ->
-                if (!typeMatches(exp, act.toFqString())) {
-                    return@filter false
-                }
-            }
-        }
-
-        true
+        call.matchesSig(sig) ||
+            (targetHasNoTypeArguments && call.hasReceiverAcceptedBy(accepts) && call.matchesMethodAndParameters(parsed))
     }
+}
+
+private fun CallSiteAst.hasReceiverAcceptedBy(accepts: (String) -> Boolean): Boolean =
+    listOfNotNull(dispatchReceiverType?.fqName, extensionReceiverType?.fqName).any(accepts)
+
+private fun CallSiteAst.matchesMethodAndParameters(parsed: KotlinSig): Boolean {
+    if (parsed.methodName != "_" && calleeFqName.substringAfterLast('.') != parsed.methodName) {
+        return false
+    }
+    val paramTypes = parsed.paramTypes ?: return true
+    if (paramTypes.size != argumentTypes.size) {
+        return false
+    }
+    return paramTypes.zip(argumentTypes).all { (expected, actual) -> typeMatches(expected, actual.toFqString()) }
 }
 
 /** Polymorphic version of [callsMatchingLocated]. */
