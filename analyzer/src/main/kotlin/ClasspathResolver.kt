@@ -37,10 +37,11 @@ private fun resolveGradleClasspath(projectRoot: File): List<File> {
                 afterEvaluate {
                     tasks.register("typeMapperPrintClasspath") {
                         doLast {
-                            // The compile classpath holds compileOnly dependencies, the runtime classpath runtimeOnly ones.
+                            // The compile classpath holds compileOnly dependencies, the runtime classpath runtimeOnly ones. The files of the
+                            // configuration also hold file dependencies, which resolvedArtifacts leaves out.
                             val files = listOf("compileClasspath", "runtimeClasspath")
                                 .mapNotNull { configurations.findByName(it) }
-                                .flatMap { cp -> cp.resolvedConfiguration.resolvedArtifacts.map { it.file.absolutePath } }
+                                .flatMap { cp -> cp.files.map { it.absolutePath } }
                                 .distinct()
                             if (files.isNotEmpty()) {
                                 println("TYPEMAPPER_CP:" + files.joinToString(File.pathSeparator))

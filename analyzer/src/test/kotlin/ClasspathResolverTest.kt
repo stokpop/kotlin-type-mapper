@@ -45,6 +45,7 @@ class ClasspathResolverTest {
     private fun createProject() {
         val libs = File(project, "libs").apply { mkdirs() }
         listOf("compile-only", "implementation-dep", "runtime-only", "test-only").forEach { emptyJar(File(libs, "$it-1.0.jar")) }
+        listOf("file-compile-only", "file-implementation").forEach { emptyJar(File(libs, "$it.jar")) }
         File(project, "settings.gradle.kts").writeText("rootProject.name = \"sample\"\n")
         File(project, "build.gradle.kts").writeText(
             """
@@ -55,6 +56,8 @@ class ClasspathResolverTest {
                 implementation("local:implementation-dep:1.0")
                 runtimeOnly("local:runtime-only:1.0")
                 testImplementation("local:test-only:1.0")
+                compileOnly(files("libs/file-compile-only.jar"))
+                implementation(files("libs/file-implementation.jar"))
             }
             """.trimIndent()
         )
@@ -75,6 +78,8 @@ class ClasspathResolverTest {
         assertTrue("compile-only-1.0.jar" in names, "compileOnly dependency missing from $names")
         assertTrue("implementation-dep-1.0.jar" in names, "implementation dependency missing from $names")
         assertTrue("runtime-only-1.0.jar" in names, "runtimeOnly dependency missing from $names")
+        assertTrue("file-compile-only.jar" in names, "compileOnly file dependency missing from $names")
+        assertTrue("file-implementation.jar" in names, "implementation file dependency missing from $names")
         assertEquals(emptyList<String>(), names.filter { it.startsWith("test-only") }, "test dependency must not be on the classpath")
         assertEquals(names.distinct(), names, "a jar must be listed once")
     }
