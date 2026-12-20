@@ -36,6 +36,8 @@ import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtObjectDeclaration
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtProperty
+import org.jetbrains.kotlin.psi.KtConstructor
+import org.jetbrains.kotlin.psi.KtPrimaryConstructor
 import org.jetbrains.kotlin.psi.KtSecondaryConstructor
 import org.jetbrains.kotlin.psi.KtTreeVisitorVoid
 import org.jetbrains.kotlin.psi.KtTypeAlias
@@ -350,9 +352,19 @@ fun extractDeclarations(ktFile: KtFile, bindingContext: BindingContext, imports:
             )
         }
 
+        // primary constructor Foo(x: Foo, val y: Bar): all its parameters, also those that are not a property
+        override fun visitPrimaryConstructor(constructor: KtPrimaryConstructor) {
+            super.visitPrimaryConstructor(constructor)
+            addConstructor(constructor)
+        }
+
         // secondary constructor(x: Foo, y: Bar)
         override fun visitSecondaryConstructor(constructor: KtSecondaryConstructor) {
             super.visitSecondaryConstructor(constructor)
+            addConstructor(constructor)
+        }
+
+        private fun addConstructor(constructor: KtConstructor<*>) {
             val descriptor = bindingContext[BindingContext.CONSTRUCTOR, constructor] ?: return
             val offset = constructor.startOffsetSkippingKdoc()
             declarations.add(

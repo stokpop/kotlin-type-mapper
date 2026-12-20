@@ -338,3 +338,25 @@ Kotlin type projections (`out T`, `in T`, `*`) are represented via `TypeArgument
 format as the pre-v2.0 `String` fields. This means string interpolation (`"$returnType"`) and
 logging continue to work transparently. The query layer (`SignatureMatcher`, `CallQueries`)
 internally calls `.toFqString()` or `.fqName` when comparing against pattern strings.
+
+## 6. Declarations: what is written and what is implied
+
+A declaration in the AST (`DeclarationAst`) stands for something that is written in the source. It has a position, and a rule can report it there. What the compiler adds on its own is not a declaration.
+
+### Explicit declarations
+
+These are emitted, with their types: functions, properties (also the `val` and `var` parameters of a primary constructor), classes of every kind, enum entries, companion objects, typealiases, variables, lambda parameters that are named in the source, and constructors. A `CONSTRUCTOR` is emitted for every constructor that is written, the primary one (`class Foo(name: String)`) and the secondary ones (`constructor(a: Int)`), with all its parameters. A primary constructor parameter that is no property is only visible there: it has no `PROPERTY` declaration.
+
+### Implicit members are not declarations
+
+Not emitted, because nothing in the source stands for them: the default constructor of a class without `(...)`, the members that the compiler generates for a data class (`copy`, `componentN`, `equals`, `hashCode`, `toString`), `values()` and `valueOf()` of an enum, property getters and setters that are not written, and the implicit lambda parameter `it`. They would need a made-up position, and a rule could report only at that position or at another declaration.
+
+This is the same model as in PMD's Java AST: it has a node for a constructor that is written (`ASTConstructorDeclaration`, and the compact constructor of a record) and none for the default constructor. The Java rules that need to know whether a class has a default constructor look for the absence of a written one: `InvalidJavaBean` counts them, `AtLeastOneConstructor` flags a class that has none, `UnnecessaryConstructor` flags a sole constructor that does what the default one does. PMD's Java symbol layer does hold the default constructor, as a member inserted by the compiler (`ImplicitMemberSymbols.defaultCtor`), but for the type system: it resolves a constructor call, not a declaration rule.
+
+### How to deal with an implicit member in a rule
+
+1. **Syntax first.** Whether a class has a written primary constructor, secondary constructors or none is visible in the PMD Kotlin syntax tree. "No written constructor" means that the default one exists. This needs no help from ktm.
+2. **A call site, when the implicit member is used.** The constructor call `Plain()` is a call site with the callee `com.example.Plain.<init>`, and a call of a generated member such as `Point(1, 2).copy()` is a call site with `com.example.Point.copy`. The queries `constructorCallsOf` and `callsMatching` find them.
+3. **A field on an existing declaration, when a rule needs a fact that the source implies.** For example, a class whose primary constructor parameters all have defaults has a constructor without arguments on the JVM. That calls for a flag such as `hasDefaultValue` on a parameter, in the same way as `parameters` and `annotations` are on the declaration. It does not call for a made-up constructor declaration. New fields have a default value, so older JSON loads.
+
+A new declaration kind for an implicit member is only justified when it has a real position in the source and a rule can report there. Today no implicit member has one.
