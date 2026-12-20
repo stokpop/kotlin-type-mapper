@@ -128,7 +128,9 @@ data class TypeAst(
             }
             append('>')
         }
-        if (isNullable) append('?')
+        if (isNullable) {
+            append('?')
+        }
     }
 
     override fun toString(): String = toFqString()

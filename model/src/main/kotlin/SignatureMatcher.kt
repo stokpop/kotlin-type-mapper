@@ -130,11 +130,19 @@ internal fun splitParams(params: String): List<String> {
  *   form of [actual] (everything before the first `<`), mirroring PMD Java behaviour.
  */
 internal fun typeMatches(expected: String, actual: String?): Boolean {
-    if (actual == null) return false
-    if (expected == "_") return true
-    if (expected == actual) return true
+    if (actual == null) {
+        return false
+    }
+    if (expected == "_") {
+        return true
+    }
+    if (expected == actual) {
+        return true
+    }
     // Erasure: expected has no generics → compare against raw actual.
-    if ('<' !in expected) return expected == actual.substringBefore('<')
+    if ('<' !in expected) {
+        return expected == actual.substringBefore('<')
+    }
     return false
 }
 
@@ -149,7 +157,9 @@ fun CallSiteAst.matchesSig(sig: String): Boolean {
     // Match method name: last dot-segment of calleeFqName, e.g. "kotlin.text.trim" → "trim".
     if (parsed.methodName != "_") {
         val calleeName = calleeFqName.substringAfterLast('.')
-        if (calleeName != parsed.methodName) return false
+        if (calleeName != parsed.methodName) {
+            return false
+        }
     }
 
     // Match receiver: check dispatch (member calls), extension, and constructor class.
@@ -165,14 +175,20 @@ fun CallSiteAst.matchesSig(sig: String): Boolean {
                    || typeMatches(parsed.receiverType, extensionReceiverType?.toFqString())
                    || (constructorClass != null && typeMatches(parsed.receiverType, constructorClass))
                    || (calleeClass != null && typeMatches(parsed.receiverType, calleeClass))
-        if (!matches) return false
+        if (!matches) {
+            return false
+        }
     }
 
     // Match parameters: null paramTypes means "*" (skip check).
     if (parsed.paramTypes != null) {
-        if (parsed.paramTypes.size != argumentTypes.size) return false
+        if (parsed.paramTypes.size != argumentTypes.size) {
+            return false
+        }
         for ((expected, actual) in parsed.paramTypes.zip(argumentTypes)) {
-            if (!typeMatches(expected, actual.toFqString())) return false
+            if (!typeMatches(expected, actual.toFqString())) {
+                return false
+            }
         }
     }
 
@@ -190,9 +206,15 @@ fun List<CallSiteAst>.matchesSig(sig: String): List<CallSiteAst> = filter { it.m
  * e.g. `typeMatchesEquivalent("int[]", "kotlin.IntArray")` → true, `typeMatchesEquivalent("java.lang.String[]", "kotlin.Array<kotlin.String>")` → true
  */
 fun typeMatchesEquivalent(expected: String, actual: String?): Boolean {
-    if (actual == null) return false
-    if (typeMatches(expected, actual)) return true
-    if (expected.endsWith("[]")) return arrayTypeMatches(expected.removeSuffix("[]"), actual)
+    if (actual == null) {
+        return false
+    }
+    if (typeMatches(expected, actual)) {
+        return true
+    }
+    if (expected.endsWith("[]")) {
+        return arrayTypeMatches(expected.removeSuffix("[]"), actual)
+    }
     val rawExpected = expected.substringBefore('<')
     val rawActual   = actual.substringBefore('<')
     return typeNamesEquivalent(rawExpected, rawActual)
@@ -231,13 +253,19 @@ private val BOXED_ARRAY_ELEMENTS = mapOf(
 private fun arrayTypeMatches(elementExpected: String, actual: String): Boolean {
     val rawActual = actual.substringBefore('<').trimEnd('?')
     PRIMITIVE_ARRAYS[elementExpected]?.let { return rawActual == it }
-    if (rawActual != "kotlin.Array") return false
+    if (rawActual != "kotlin.Array") {
+        return false
+    }
     val expectsObject = typeNamesEquivalent(elementExpected, "java.lang.Object")
     val typeArgumentsStart = actual.indexOf('<')
     val typeArgumentsEnd = actual.lastIndexOf('>')
-    if (typeArgumentsStart < 0 || typeArgumentsEnd < typeArgumentsStart) return expectsObject
+    if (typeArgumentsStart < 0 || typeArgumentsEnd < typeArgumentsStart) {
+        return expectsObject
+    }
     val element = actual.substring(typeArgumentsStart + 1, typeArgumentsEnd).trim().removePrefix("out ").removePrefix("in ").trim()
-    if (element == "*") return expectsObject
+    if (element == "*") {
+        return expectsObject
+    }
     return typeMatchesEquivalent(BOXED_ARRAY_ELEMENTS[elementExpected] ?: elementExpected, element)
 }
 
@@ -254,7 +282,9 @@ fun CallSiteAst.matchesSigEquivalent(sig: String): Boolean {
 
     if (parsed.methodName != "_") {
         val calleeName = calleeFqName.substringAfterLast('.')
-        if (calleeName != parsed.methodName) return false
+        if (calleeName != parsed.methodName) {
+            return false
+        }
     }
 
     if (parsed.receiverType != null) {
@@ -265,13 +295,19 @@ fun CallSiteAst.matchesSigEquivalent(sig: String): Boolean {
                    || typeMatchesEquivalent(parsed.receiverType, extensionReceiverType?.toFqString())
                    || (constructorClass != null && typeMatchesEquivalent(parsed.receiverType, constructorClass))
                    || (calleeClass != null && typeMatchesEquivalent(parsed.receiverType, calleeClass))
-        if (!matches) return false
+        if (!matches) {
+            return false
+        }
     }
 
     if (parsed.paramTypes != null) {
-        if (parsed.paramTypes.size != argumentTypes.size) return false
+        if (parsed.paramTypes.size != argumentTypes.size) {
+            return false
+        }
         for ((expected, actual) in parsed.paramTypes.zip(argumentTypes)) {
-            if (!typeMatchesEquivalent(expected, actual.toFqString())) return false
+            if (!typeMatchesEquivalent(expected, actual.toFqString())) {
+                return false
+            }
         }
     }
 
@@ -301,14 +337,18 @@ fun List<CallSiteAst>.matchesSigEquivalent(sig: String): List<CallSiteAst> =
  */
 fun CallSiteAst.matchesSigPolymorphic(sig: String, isSubtype: java.util.function.BiPredicate<String, String>): Boolean {
     // Fast path: exact + java/kotlin equivalence (no hierarchy needed).
-    if (matchesSigEquivalent(sig)) return true
+    if (matchesSigEquivalent(sig)) {
+        return true
+    }
 
     val parsed = parseSig(sig)
 
     // Method name
     if (parsed.methodName != "_") {
         val calleeName = calleeFqName.substringAfterLast('.')
-        if (calleeName != parsed.methodName) return false
+        if (calleeName != parsed.methodName) {
+            return false
+        }
     }
 
     // Receiver — polymorphic check
@@ -321,14 +361,20 @@ fun CallSiteAst.matchesSigPolymorphic(sig: String, isSubtype: java.util.function
                    || (extensionReceiverType != null  && isSubtype.test(recv, extensionReceiverType.toFqString()))
                    || (constructorClass != null       && isSubtype.test(recv, constructorClass))
                    || (calleeClass != null            && isSubtype.test(recv, calleeClass))
-        if (!matches) return false
+        if (!matches) {
+            return false
+        }
     }
 
     // Parameters — exact + java/kotlin equivalence (same as matchesSigEquivalent)
     if (parsed.paramTypes != null) {
-        if (parsed.paramTypes.size != argumentTypes.size) return false
+        if (parsed.paramTypes.size != argumentTypes.size) {
+            return false
+        }
         for ((expected, actual) in parsed.paramTypes.zip(argumentTypes)) {
-            if (!typeMatchesEquivalent(expected, actual.toFqString())) return false
+            if (!typeMatchesEquivalent(expected, actual.toFqString())) {
+                return false
+            }
         }
     }
 

@@ -121,12 +121,16 @@ fun javaToKotlinName(javaName: String): String = JAVA_TO_KOTLIN[javaName] ?: jav
 
 private fun kotlinFqnToJavaBinaryName(kotlinFqn: String): String {
     val segments = kotlinFqn.split('.')
-    if (segments.size < 2) return kotlinFqn
+    if (segments.size < 2) {
+        return kotlinFqn
+    }
 
     val firstClassIndex = segments.indexOfFirst { segment ->
         segment.isNotEmpty() && segment[0].isUpperCase()
     }
-    if (firstClassIndex == -1 || firstClassIndex == segments.lastIndex) return kotlinFqn
+    if (firstClassIndex == -1 || firstClassIndex == segments.lastIndex) {
+        return kotlinFqn
+    }
 
     val packageName = segments.take(firstClassIndex).joinToString(".")
     val className = segments.drop(firstClassIndex).joinToString("$")
@@ -201,7 +205,9 @@ fun isTypeEquivalent(fqn1: String, fqn2: String): Boolean = typeNamesEquivalent(
 fun typeNamesEquivalent(nameA: String, nameB: String): Boolean {
     val rawA = nameA.rawTypeName()
     val rawB = nameB.rawTypeName()
-    if (rawA == rawB) return true
+    if (rawA == rawB) {
+        return true
+    }
     return javaToKotlinName(rawA) == rawB
         || rawA == javaToKotlinName(rawB)
         || kotlinToJavaName(rawA) == rawB

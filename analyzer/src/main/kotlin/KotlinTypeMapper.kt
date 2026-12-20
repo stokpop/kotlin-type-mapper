@@ -69,7 +69,11 @@ class KotlinTypeMapper(
         val classpath = when {
             autoResolveClasspath -> {
                 val projectRoot = sourceDirs.firstNotNullOfOrNull { findProjectRoot(it) }
-                if (projectRoot != null) resolveProjectClasspath(projectRoot) else emptyList()
+                if (projectRoot != null) {
+                    resolveProjectClasspath(projectRoot)
+                } else {
+                    emptyList()
+                }
             }
             else -> classpathJars
         }
@@ -88,7 +92,9 @@ class KotlinTypeMapper(
     }
 
     private fun commonAncestor(dirs: List<File>): File {
-        if (dirs.size == 1) return dirs.first().canonicalFile
+        if (dirs.size == 1) {
+            return dirs.first().canonicalFile
+        }
         val parts = dirs.map { it.canonicalFile.absolutePath.split(File.separator) }
         val common = parts.reduce { acc, path ->
             acc.zip(path).takeWhile { (a, b) -> a == b }.map { it.first }

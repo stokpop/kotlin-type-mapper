@@ -39,9 +39,13 @@ fun DeclarationAst.format(filePath: String = ""): String {
  * file cannot be read or [contextLines] is 0.
  */
 fun CliktCommand.echoContext(sourceRoot: String, relativePath: String, targetLine: Int, contextLines: Int) {
-    if (contextLines <= 0 || relativePath.isEmpty()) return
+    if (contextLines <= 0 || relativePath.isEmpty()) {
+        return
+    }
     val file = File(sourceRoot).resolve(relativePath)
-    if (!file.isFile) return
+    if (!file.isFile) {
+        return
+    }
     val lines = file.readLines()
     val first = (targetLine - 1 - contextLines).coerceAtLeast(0)
     val last  = (targetLine - 1 + contextLines).coerceAtMost(lines.size - 1)
