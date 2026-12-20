@@ -75,7 +75,7 @@ class PolymorphicSignatureTest {
     }
 
     @Test
-    fun `a method name that differs is rejected`() {
+    fun `only the calls with the named method match`() {
         assertEquals(listOf("com.example.Dog.bark/0"), matches("com.example.Animal#bark()"))
     }
 
@@ -97,14 +97,14 @@ class PolymorphicSignatureTest {
     }
 
     @Test
-    fun `a parameter count that differs is rejected`() {
+    fun `only the calls with the same number of parameters match`() {
         assertEquals(listOf("com.example.Cat.eat/1", "com.example.Dog.eat/1", "com.example.Dog.eat/1"), matches("com.example.Animal#eat(_)"))
         assertEquals(listOf("com.example.Dog.eat/0"), matches("com.example.Animal#eat()"))
         assertEquals(listOf("com.example.Dog.eat/2"), matches("com.example.Animal#eat(_, _)"))
     }
 
     @Test
-    fun `a parameter type that differs is rejected`() {
+    fun `only the calls with the same parameter types match`() {
         assertEquals(listOf("com.example.Cat.eat/1", "com.example.Dog.eat/1"), matches("com.example.Animal#eat(kotlin.String)"))
         assertEquals(listOf("com.example.Dog.eat/1"), matches("com.example.Animal#eat(kotlin.Int)"))
     }
@@ -118,7 +118,7 @@ class PolymorphicSignatureTest {
     }
 
     @Test
-    fun `an unrelated receiver is rejected`() {
+    fun `a signature for one receiver does not match the calls on a sibling receiver`() {
         assertEquals(listOf("com.example.Cat.eat/1"), matches("com.example.Cat#eat(kotlin.String)"))
         assertEquals(listOf("com.example.Dog.bark/0"), matches("com.example.Dog#bark()"))
     }
