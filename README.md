@@ -73,7 +73,7 @@ The CLI (`ktm analyze`) and the library with `autoResolveClasspath = true` resol
 - **Maven:** runs `mvn` from the `PATH` (a `mvnw` is not used) for the scopes `runtime` and `compile`, so `provided` dependencies are found too.
 - **Not included:** test dependencies. Compiled class directories (`build/classes/{kotlin,java,groovy}/main`, `target/classes`) are added.
 - **One list:** in a multi-module build the classpaths of all modules are merged. A module sees the dependencies of the others.
-- **Explicit classpath:** `--classpath` (or `classpathJars`) replaces the resolution.
+- **Explicit classpath:** in the CLI, `--classpath` replaces the resolution. In the library, `autoResolveClasspath = true` wins: `classpathJars` is ignored then, so leave it `false` to pass your own jars.
 - Not tested on Windows: the wrapper is started as `./gradlew`.
 
 ### Step-by-step walkthrough
