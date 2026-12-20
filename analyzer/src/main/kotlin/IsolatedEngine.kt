@@ -15,6 +15,7 @@
  */
 package nl.stokpop.typemapper.analyzer
 
+import net.jcip.annotations.GuardedBy
 import nl.stokpop.typemapper.model.TypedAst
 import nl.stokpop.typemapper.model.TypedAstJson
 import java.io.File
@@ -50,7 +51,10 @@ class IsolatedEngine private constructor(private val source: Source) : AutoClose
     /** An engine loaded from the given jars and directories, which must contain the whole engine. */
     constructor(engineClasspath: List<File>) : this(Source.Jars(engineClasspath))
 
+    @GuardedBy("this")
     private var engineLoader: URLClassLoader? = null
+
+    @GuardedBy("this")
     private var support: EmbeddedEngine.Support? = null
 
     fun analyzeSources(sources: Map<String, String>, classpath: List<File> = emptyList()): TypedAst =
@@ -149,15 +153,18 @@ class IsolatedEngine private constructor(private val source: Source) : AutoClose
     }
 
     companion object {
+        private val embeddedUsersLock = Any()
+
+        @GuardedBy("embeddedUsersLock")
         private val embeddedUsers = HashMap<String, Int>()
 
         private fun retainEmbedded(url: URL) {
-            synchronized(embeddedUsers) { embeddedUsers.merge(url.toExternalForm(), 1, Int::plus) }
+            synchronized(embeddedUsersLock) { embeddedUsers.merge(url.toExternalForm(), 1, Int::plus) }
         }
 
         /** Returns whether no other engine uses the embedded jar at [url] any more. */
         private fun releaseEmbedded(url: URL): Boolean =
-            synchronized(embeddedUsers) {
+            synchronized(embeddedUsersLock) {
                 val key = url.toExternalForm()
                 val remaining = (embeddedUsers[key] ?: 1) - 1
                 if (remaining <= 0) {
