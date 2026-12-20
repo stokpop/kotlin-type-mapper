@@ -18,14 +18,14 @@ package nl.stokpop.typemapper.analyzer
 import java.io.File
 import java.nio.file.Files
 
-/** Resolves the runtime classpath for a Gradle or Maven project rooted at [projectRoot].
+/** Resolves the compile and runtime classpath for a Gradle or Maven project rooted at [projectRoot].
  *  Returns both dependency jars and the project's own compiled class directories. */
 fun resolveProjectClasspath(projectRoot: File): List<File> = when {
     File(projectRoot, "settings.gradle.kts").exists() || File(projectRoot, "settings.gradle").exists()
         || File(projectRoot, "build.gradle.kts").exists() || File(projectRoot, "build.gradle").exists() ->
-        resolveGradleClasspath(projectRoot) + resolveGradleClassDirs(projectRoot)
+        (resolveGradleClasspath(projectRoot) + resolveGradleClassDirs(projectRoot)).distinct()
     File(projectRoot, "pom.xml").exists() ->
-        resolveMavenClasspath(projectRoot) + resolveMavenClassDirs(projectRoot)
+        (resolveMavenClasspath(projectRoot) + resolveMavenClassDirs(projectRoot)).distinct()
     else -> emptyList()
 }
 
@@ -37,9 +37,15 @@ private fun resolveGradleClasspath(projectRoot: File): List<File> {
                 afterEvaluate {
                     tasks.register("typeMapperPrintClasspath") {
                         doLast {
-                            val cp = configurations.findByName("runtimeClasspath") ?: return@doLast
-                            println("TYPEMAPPER_CP:" + cp.resolvedConfiguration.resolvedArtifacts
-                                .joinToString(File.pathSeparator) { it.file.absolutePath })
+                            // The compile classpath holds compileOnly dependencies, the runtime classpath runtimeOnly ones. The files of the
+                            // configuration also hold file dependencies, which resolvedArtifacts leaves out.
+                            val files = listOf("compileClasspath", "runtimeClasspath")
+                                .mapNotNull { configurations.findByName(it) }
+                                .flatMap { cp -> cp.files.map { it.absolutePath } }
+                                .distinct()
+                            if (files.isNotEmpty()) {
+                                println("TYPEMAPPER_CP:" + files.joinToString(File.pathSeparator))
+                            }
                         }
                     }
                 }
@@ -54,18 +60,27 @@ private fun resolveGradleClasspath(projectRoot: File): List<File> {
 }
 
 private fun resolveMavenClasspath(projectRoot: File): List<File> {
+    // Scope runtime holds the compile and runtime dependencies, scope compile the compile, provided and system ones.
+    // Both are needed: provided dependencies are only on the compile classpath, runtime ones only on the runtime one.
+    return (resolveMavenClasspath(projectRoot, "runtime") + resolveMavenClasspath(projectRoot, "compile")).distinct()
+}
+
+private fun resolveMavenClasspath(projectRoot: File, includeScope: String): List<File> {
     // Write a separate .classpath file per module using Maven's ${project.artifactId} property,
     // then collect and merge them. This handles multi-module builds correctly.
     val outputDir = Files.createTempDirectory("typemapper-cp-").toFile().apply { deleteOnExit() }
     runCommand(projectRoot, "mvn", "-q", "dependency:build-classpath",
         "-Dmdep.outputFile=${outputDir.absolutePath}/\${project.artifactId}.classpath",
-        "-DincludeScope=runtime")
+        "-DincludeScope=$includeScope")
     return outputDir.listFiles()
-        ?.flatMap { f -> f.readText().trim().split(File.pathSeparator).map(::File) }
+        ?.flatMap { f -> classpathEntries(f.readText()) }
         ?.filter { it.exists() }
         ?.distinct()
         ?: emptyList()
 }
+
+/** The entries of a path-separated classpath. An empty piece is skipped: it would be the working directory, and a module without dependencies, such as a parent POM, has an empty classpath file. */
+internal fun classpathEntries(text: String): List<File> = text.trim().split(File.pathSeparator).filter { it.isNotBlank() }.map(::File)
 
 private fun runCommand(workDir: File, vararg command: String): String {
     val process = ProcessBuilder(*command).directory(workDir).redirectErrorStream(true).start()
@@ -87,7 +102,7 @@ private fun parseClasspathOutput(output: String, marker: String): List<File> =
 private fun parseAllClasspathOutput(output: String, marker: String): List<File> =
     output.lines()
         .filter { it.startsWith(marker) }
-        .flatMap { it.removePrefix(marker).split(File.pathSeparator).map(::File) }
+        .flatMap { classpathEntries(it.removePrefix(marker)) }
         .filter { it.exists() }
         .distinct()
 
