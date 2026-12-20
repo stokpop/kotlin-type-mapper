@@ -136,7 +136,9 @@ fun extractDeclarations(ktFile: KtFile, bindingContext: BindingContext, imports:
 
         override fun visitClass(klass: KtClass) {
             super.visitClass(klass)
-            if (klass is KtEnumEntry) return   // handled by visitEnumEntry
+            if (klass is KtEnumEntry) {
+                return  // handled by visitEnumEntry
+            }
             val descriptor = bindingContext[BindingContext.CLASS, klass] ?: return
             val offset = klass.startOffsetSkippingKdoc()
             val kind = when {

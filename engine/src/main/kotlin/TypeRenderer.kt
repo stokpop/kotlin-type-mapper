@@ -138,16 +138,22 @@ private fun extractErrorTypeName(rawText: String): String? {
     if (rawText.startsWith("[ERROR : ")) {
         val name = rawText.removePrefix("[ERROR : ").removeSuffix("]")
             .substringBefore('<').trim()
-        if (name.isNotEmpty() && !name.startsWith("<Error")) return name
+        if (name.isNotEmpty() && !name.startsWith("<Error")) {
+            return name
+        }
     }
     // Format: "[Error type: Unresolved type for SimpleName"
     if (rawText.startsWith("[Error type: Unresolved type for ")) {
         val name = rawText.removePrefix("[Error type: Unresolved type for ")
             .removeSuffix("]").substringBefore('<').trim()
-        if (name.isNotEmpty()) return name
+        if (name.isNotEmpty()) {
+            return name
+        }
     }
     // Format: "<Error class: unknown class>" or other unrecognized
-    if (rawText.startsWith("<Error") || rawText.isEmpty()) return null
+    if (rawText.startsWith("<Error") || rawText.isEmpty()) {
+        return null
+    }
     // Fallback: try the raw text itself
     val cleaned = rawText.removeSurrounding("[", "]").substringBefore('<').trim()
     return cleaned.ifEmpty { null }

@@ -75,10 +75,16 @@ class AnalyzeCommand : CliktCommand("analyze") {
 
         val generatedDirs: List<File> = if (includeGenerated && projectRoot != null) {
             findGeneratedKotlinSourceDirs(projectRoot).also {
-                if (it.isNotEmpty()) echo("Generated sources: ${it.size} dir(s)", err = true)
-                if (verbose) it.forEach { d -> echo("  gen: $d", err = true) }
+                if (it.isNotEmpty()) {
+                    echo("Generated sources: ${it.size} dir(s)", err = true)
+                }
+                if (verbose) {
+                    it.forEach { d -> echo("  gen: $d", err = true) }
+                }
             }
-        } else emptyList()
+        } else {
+            emptyList()
+        }
 
         val allSourceDirs = (listOf(dir) + extraSources.map { File(it) } + generatedDirs)
             .map { it.absoluteFile }

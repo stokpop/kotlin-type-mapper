@@ -191,7 +191,9 @@ class UnresolvedReferencesCommand : CliktCommand("unresolved-references") {
                 count++
             }
         }
-        if (count == 0) echo("No unresolved references found.")
+        if (count == 0) {
+            echo("No unresolved references found.")
+        }
     }
 }
 
@@ -220,7 +222,9 @@ class UnresolvedTypesCommand : CliktCommand("unresolved-types") {
                 }
             }
         }
-        if (count == 0) echo("No unresolved types found.")
+        if (count == 0) {
+            echo("No unresolved types found.")
+        }
     }
 }
 
@@ -250,7 +254,9 @@ class TypeArgUsesCommand : CliktCommand("type-arg-uses") {
                 count++
             }
         }
-        if (count == 0) echo("No uses of '$fqn' as a type argument found.")
+        if (count == 0) {
+            echo("No uses of '$fqn' as a type argument found.")
+        }
     }
 }
 

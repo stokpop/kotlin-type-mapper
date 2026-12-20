@@ -47,24 +47,34 @@ fun TypedAst.callsMatchingPolymorphic(sig: String): List<CallSiteAst> {
     val accepts = supertypeTest(targetReceiver)
 
     return calls().filter { call ->
-        if (call.matchesSig(sig)) return@filter true
+        if (call.matchesSig(sig)) {
+            return@filter true
+        }
 
         val actualReceivers = listOfNotNull(
             call.dispatchReceiverType?.fqName,
             call.extensionReceiverType?.fqName,
         )
         val receiverIsSubtype = targetHasNoTypeArguments && actualReceivers.any(accepts)
-        if (!receiverIsSubtype) return@filter false
+        if (!receiverIsSubtype) {
+            return@filter false
+        }
 
         if (parsed.methodName != "_") {
             val calleeName = call.calleeFqName.substringAfterLast('.')
-            if (calleeName != parsed.methodName) return@filter false
+            if (calleeName != parsed.methodName) {
+                return@filter false
+            }
         }
 
         if (parsed.paramTypes != null) {
-            if (parsed.paramTypes.size != call.argumentTypes.size) return@filter false
+            if (parsed.paramTypes.size != call.argumentTypes.size) {
+                return@filter false
+            }
             parsed.paramTypes.zip(call.argumentTypes).forEach { (exp, act) ->
-                if (!typeMatches(exp, act.toFqString())) return@filter false
+                if (!typeMatches(exp, act.toFqString())) {
+                    return@filter false
+                }
             }
         }
 
@@ -193,11 +203,17 @@ fun TypedAst.constructorCallsOfSubtype(fqn: String): List<CallSiteAst> {
  * Does NOT check [typeAst] itself — only its type arguments recursively.
  */
 private fun typeContainsArgument(typeAst: TypeAst?, fqn: String): Boolean {
-    if (typeAst == null) return false
+    if (typeAst == null) {
+        return false
+    }
     for (arg in typeAst.typeArguments) {
         val argType = arg.type ?: continue
-        if (typeNamesEquivalent(fqn, argType.fqName)) return true
-        if (typeContainsArgument(argType, fqn)) return true
+        if (typeNamesEquivalent(fqn, argType.fqName)) {
+            return true
+        }
+        if (typeContainsArgument(argType, fqn)) {
+            return true
+        }
     }
     return false
 }

@@ -38,10 +38,14 @@ private fun shouldSynthesizeJavaCallSite(
     extensionReceiverType: String?,
     calleeFqName: String
 ): Boolean {
-    if (extensionReceiverType == null) return false
+    if (extensionReceiverType == null) {
+        return false
+    }
     // Only for stdlib extension functions whose receiver maps to a Java type.
     val javaType = kotlinToJavaName(extensionReceiverType)
-    if (javaType == extensionReceiverType) return false   // no mapping → not a stdlib Java type
+    if (javaType == extensionReceiverType) {
+        return false  // no mapping → not a stdlib Java type
+    }
     val pkg = calleeFqName.substringBeforeLast('.')
     return pkg.startsWith("kotlin.")
 }
@@ -101,12 +105,16 @@ fun extractCallSites(ktFile: KtFile, bindingContext: BindingContext, imports: Li
 
         override fun visitSimpleNameExpression(expression: KtSimpleNameExpression) {
             super.visitSimpleNameExpression(expression)
-            if (expression.parent is KtCallExpression) return
+            if (expression.parent is KtCallExpression) {
+                return
+            }
             val resolvedCall = expression.getResolvedCall(bindingContext) ?: return
             val descriptor = resolvedCall.resultingDescriptor as? PropertyDescriptor ?: return
             val dispatch   = resolvedCall.dispatchReceiver?.type?.toTypeAst(imports)
             val extension  = resolvedCall.extensionReceiver?.type?.toTypeAst(imports)
-            if (dispatch == null && extension == null) return
+            if (dispatch == null && extension == null) {
+                return
+            }
             val offset = expression.textRange.startOffset
             calls.add(
                 CallSiteAst(

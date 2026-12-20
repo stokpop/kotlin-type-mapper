@@ -158,8 +158,12 @@ private fun analyzeNamedSources(
     // The standard library that the analysed code sees. Without an explicit root it is the jar this engine runs
     // from, which for the shaded engine jar would expose every bundled compiler class to the analysed project.
     val stdlibJar = stdlibRoot ?: Unit::class.java.protectionDomain?.codeSource?.location?.toURI()?.let { File(it) }
-    if (stdlibJar != null && stdlibJar.exists()) configuration.addJvmClasspathRoots(listOf(stdlibJar))
-    if (extraClasspath.isNotEmpty()) configuration.addJvmClasspathRoots(extraClasspath)
+    if (stdlibJar != null && stdlibJar.exists()) {
+        configuration.addJvmClasspathRoots(listOf(stdlibJar))
+    }
+    if (extraClasspath.isNotEmpty()) {
+        configuration.addJvmClasspathRoots(extraClasspath)
+    }
 
     val disposable = Disposer.newDisposable()
     try {
@@ -181,7 +185,11 @@ private fun analyzeNamedSources(
             val imports = ktFile.importDirectives
                 .mapNotNull { d ->
                     val fqn = d.importedFqName?.asString() ?: return@mapNotNull null
-                    if (d.isAllUnder) "$fqn.*" else fqn
+                    if (d.isAllUnder) {
+                        "$fqn.*"
+                    } else {
+                        fqn
+                    }
                 }
             FileAst(
                 relativePath = src.relativePath,
@@ -204,7 +212,9 @@ private fun analyzeNamedSources(
                 call.extensionReceiverType?.let { seedTypes.add(rawTypeName(it.fqName)) }
             }
             for (decl in fileAst.declarations) {
-                if (decl.isClassLike()) seedTypes.add(rawTypeName(decl.fqName))
+                if (decl.isClassLike()) {
+                    seedTypes.add(rawTypeName(decl.fqName))
+                }
                 decl.returnType?.let { seedTypes.add(rawTypeName(it.fqName)) }
                 decl.type?.let { seedTypes.add(rawTypeName(it.fqName)) }
                 decl.parameters.forEach { seedTypes.add(rawTypeName(it.type.fqName)) }
@@ -259,8 +269,12 @@ fun extractUnresolvedReferences(
     val result = mutableListOf<UnresolvedReferenceAst>()
 
     for (diagnostic in bindingContext.diagnostics) {
-        if (diagnostic.psiFile != ktFile) continue
-        if (diagnostic.factory != Errors.UNRESOLVED_REFERENCE) continue
+        if (diagnostic.psiFile != ktFile) {
+            continue
+        }
+        if (diagnostic.factory != Errors.UNRESOLVED_REFERENCE) {
+            continue
+        }
         val psiElement = diagnostic.psiElement
         val offset = psiElement.textRange.startOffset
         result.add(
@@ -278,7 +292,9 @@ fun extractUnresolvedReferences(
     // its own error (CANNOT_ALL_UNDER_IMPORT_FROM_SINGLETON), so there this only checks that the target exists, not that
     // the import is legal.
     for (import in ktFile.importDirectives) {
-        if (!import.isAllUnder) continue
+        if (!import.isAllUnder) {
+            continue
+        }
         val fqName = import.importedFqName ?: continue
         val pkg = moduleDescriptor.getPackage(FqName(fqName.asString()))
         val isClass = moduleDescriptor.resolveClassByFqName(fqName, NoLookupLocation.FROM_IDE) != null

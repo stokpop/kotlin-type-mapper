@@ -90,7 +90,9 @@ private fun forEachReachableClass(seedTypes: Set<String>, classLoader: ClassLoad
 
     while (queue.isNotEmpty()) {
         val kotlinFqn = queue.removeFirst()
-        if (!visited.add(kotlinFqn)) continue
+        if (!visited.add(kotlinFqn)) {
+            continue
+        }
 
         val clazz = loadClass(kotlinFqn, classLoader) ?: continue
         visit(kotlinFqn, clazz)
