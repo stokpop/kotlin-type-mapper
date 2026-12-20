@@ -140,7 +140,7 @@ fun TypedAst.isSupertypeOf(expectedFqn: String, actualFqn: String): Boolean {
         return true
     }
     val rawActual = actualFqn.rawTypeName()
-    if (isMutableTypeName(rawExpected) && rawActual in READ_ONLY_COLLECTION_TYPES) {
+    if (isMutableTypeName(rawExpected) && rawActual.replace('$', '.') in READ_ONLY_COLLECTION_TYPES) {
         return false
     }
     if (typeAccepts(rawExpected, rawActual)) {
@@ -233,12 +233,14 @@ internal fun typeAccepts(rawExpected: String, rawActual: String): Boolean =
         (isMutableTypeName(rawExpected) &&
             typeEquivalents(rawActual).any { it in typeEquivalents(rawExpected) })
 
-private fun isMutableTypeName(rawName: String): Boolean = rawName.substringAfterLast('.').startsWith("Mutable")
+private fun isMutableTypeName(rawName: String): Boolean = rawName.replace('$', '.').substringAfterLast('.').startsWith("Mutable")
 
 /**
  * The read-only Kotlin collection types. A declared type with one of these names is not a Kotlin Mutable type, although
  * the hierarchy data also uses these names for the Java collection types (the supertypes of `java.util.ArrayList`).
  * [isSupertypeOf] therefore rejects a Mutable type as expected type when the actual type itself is one of these.
+ * A class that implements one of them cannot be told from `ArrayList`, which has the same supertype name in the hierarchy data, so
+ * such a class still matches a Mutable type.
  */
 private val READ_ONLY_COLLECTION_TYPES = setOf(
     "kotlin.collections.Collection",

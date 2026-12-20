@@ -151,6 +151,25 @@ class MutableCollectionSubtypeTest {
     }
 
     @Test
+    fun `a read-only Kotlin type is not a Mutable type under any spelling of the names`() {
+        assertFalse(ast.isSupertypeOf("kotlin.collections.MutableMap.MutableEntry", "kotlin.collections.Map\$Entry"))
+        assertFalse(ast.isSupertypeOf("kotlin.collections.MutableMap\$MutableEntry", "kotlin.collections.Map.Entry"))
+        assertFalse(ast.isSupertypeOf("kotlin.collections.MutableMap\$MutableEntry", "kotlin.collections.Map\$Entry"))
+        assertFalse(ast.isSupertypeOf("kotlin.collections.MutableMap.MutableEntry", "kotlin.collections.Map.Entry<kotlin.String, kotlin.Int>?"))
+        assertFalse(ast.isSupertypeOf("kotlin.collections.MutableList<kotlin.String>?", "kotlin.collections.List<kotlin.String>?"))
+        assertFalse(ast.isSupertypeOf("kotlin.collections.MutableCollection<*>", "kotlin.collections.List<*>"))
+        assertFalse(ast.isSupertypeOf("kotlin.collections.MutableListIterator", "kotlin.collections.ListIterator"))
+        assertFalse(ast.isSupertypeOf("kotlin.collections.MutableIterator", "kotlin.collections.ListIterator"))
+    }
+
+    @Test
+    fun `a Mutable entry type still accepts the Java entry type under both spellings`() {
+        assertTrue(ast.isSupertypeOf("kotlin.collections.MutableMap.MutableEntry", "java.util.Map\$Entry"))
+        assertTrue(ast.isSupertypeOf("kotlin.collections.MutableMap\$MutableEntry", "java.util.Map\$Entry"))
+        assertTrue(ast.isSupertypeOf("kotlin.collections.MutableMap.MutableEntry", "kotlin.collections.MutableMap.MutableEntry"))
+    }
+
+    @Test
     fun `a read-only Kotlin type still matches the Java type and its own name`() {
         assertTrue(ast.isSupertypeOf("java.util.List", "kotlin.collections.List"))
         assertTrue(ast.isSupertypeOf("kotlin.collections.List", "kotlin.collections.List"))
