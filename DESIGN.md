@@ -341,7 +341,7 @@ internally calls `.toFqString()` or `.fqName` when comparing against pattern str
 
 ## 6. Declarations: what is written and what is implied
 
-A declaration in the AST (`DeclarationAst`) stands for something that is written in the source. It has a position, and a rule can report it there. What the compiler adds on its own is not a declaration.
+ktm delivers type information that the syntax tree does not have: resolved types, type hierarchies, the annotations of referenced classes, call sites and the types of what is declared. A declaration in the AST (`DeclarationAst`) stands for something that is written in the source and has a position, where a rule can report. What the compiler adds on its own is not a declaration, and facts that are not about types (default values, visibility, modality) are not delivered: the syntax tree of PMD has the ones that are written.
 
 ### Explicit declarations
 
@@ -357,6 +357,6 @@ This is the same model as in PMD's Java AST: it has a node for a constructor tha
 
 1. **Syntax first.** Whether a class has a written primary constructor, secondary constructors or none is visible in the PMD Kotlin syntax tree. "No written constructor" means that the default one exists. This needs no help from ktm.
 2. **A call site, when the implicit member is used.** The constructor call `Plain()` is a call site with the callee `com.example.Plain.<init>`, and a call of a generated member such as `Point(1, 2).copy()` is a call site with `com.example.Point.copy`. The queries `constructorCallsOf` and `callsMatching` find them.
-3. **A field on an existing declaration, when a rule needs a fact that the source implies.** For example, a class whose primary constructor parameters all have defaults has a constructor without arguments on the JVM. That calls for a flag such as `hasDefaultValue` on a parameter, in the same way as `parameters` and `annotations` are on the declaration. It does not call for a made-up constructor declaration. New fields have a default value, so older JSON loads.
+3. **A type, when a rule needs one.** If a rule needs a type that the source implies, ktm can deliver it as a type on an existing declaration. Facts that are not types, such as whether a parameter has a default, are not added: the syntax tree has the written ones.
 
 A new declaration kind for an implicit member is only justified when it has a real position in the source and a rule can report there. Today no implicit member has one.
