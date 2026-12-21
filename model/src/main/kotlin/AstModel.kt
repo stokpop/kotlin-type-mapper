@@ -34,6 +34,12 @@ enum class DeclarationKind {
     @SerialName("companion_object")      COMPANION_OBJECT,
     @SerialName("data_object")           DATA_OBJECT,
     @SerialName("value_class")           VALUE_CLASS,
+    /**
+     * A constructor with an explicit declaration, primary or secondary. [DeclarationAst.parameters] has all its parameters,
+     * also the ones of a primary constructor that are not a property. [DeclarationAst.name] is the name of the class and
+     * [DeclarationAst.returnType] is the class. The range of a primary constructor starts at its first token: its
+     * annotation or modifier, `constructor` or the opening parenthesis.
+     */
     @SerialName("constructor")           CONSTRUCTOR,
     @SerialName("typealias")             TYPEALIAS,
     @SerialName("for_loop_variable")     FOR_LOOP_VARIABLE,
@@ -183,7 +189,9 @@ data class DeclarationAst(
     /** 1-based line of the first token of the declaration, skipping any leading KDoc comment.
      *  Points to the first modifier or keyword (e.g. `fun`, `class`, `val`, `@Annotation`).
      *  For annotated declarations this is the annotation line, not the keyword line.
-     *  Exception: [DeclarationKind.DESTRUCTURING_DECLARATION] starts at its opening parenthesis. */
+     *  Exceptions: [DeclarationKind.DESTRUCTURING_DECLARATION] starts at its opening parenthesis, and a primary
+     *  [DeclarationKind.CONSTRUCTOR] starts at its first token: its annotation or modifier, `constructor`, or, for
+     *  `class Foo(x: Int)`, the opening parenthesis. */
     val line: Int,
     val column: Int,
     /** 1-based line of the last token of the declaration (closing `}` for block declarations,
