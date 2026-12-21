@@ -158,4 +158,34 @@ class ConstructorDeclarationTest {
 
         assertEquals(emptyList<DeclarationAst>(), found)
     }
+
+    @Test
+    fun `an explicit empty primary constructor is a CONSTRUCTOR, the implicit default constructor is not`() {
+        val found = constructors(
+            """
+            package com.example
+
+            class Plain
+            class Explicit()
+            """
+        )
+
+        assertEquals(listOf("com.example.Explicit"), found.map { it.containingDeclaration })
+        assertEquals(emptyList<String>(), found.single().parameterTypes())
+        assertEquals(4, found.single().line)
+    }
+
+    @Test
+    fun `a primary constructor starts at its keyword or its modifier when it has no annotation`() {
+        val found = constructors(
+            """
+            package com.example
+
+            class Keyword constructor(x: Int)
+            class Modifier private constructor(x: Int)
+            """
+        ).sortedBy { it.line }
+
+        assertEquals(listOf(3 to 15, 4 to 16), found.map { it.line to it.column })
+    }
 }

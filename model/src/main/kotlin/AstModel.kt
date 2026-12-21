@@ -189,7 +189,9 @@ data class DeclarationAst(
     /** 1-based line of the first token of the declaration, skipping any leading KDoc comment.
      *  Points to the first modifier or keyword (e.g. `fun`, `class`, `val`, `@Annotation`).
      *  For annotated declarations this is the annotation line, not the keyword line.
-     *  Exception: [DeclarationKind.DESTRUCTURING_DECLARATION] starts at its opening parenthesis. */
+     *  Exceptions: [DeclarationKind.DESTRUCTURING_DECLARATION] starts at its opening parenthesis, and a primary
+     *  [DeclarationKind.CONSTRUCTOR] starts at its first token: its annotation or modifier, `constructor`, or, for
+     *  `class Foo(x: Int)`, the opening parenthesis. */
     val line: Int,
     val column: Int,
     /** 1-based line of the last token of the declaration (closing `}` for block declarations,
