@@ -1,3 +1,4 @@
+import org.gradle.api.attributes.java.TargetJvmVersion
 import groovy.json.JsonSlurper
 import java.time.Year
 import java.util.zip.ZipFile
@@ -76,15 +77,28 @@ subprojects {
     // (use compiler flags rather than toolchain to avoid requiring a JDK 17 installation)
     plugins.withType<org.jetbrains.kotlin.gradle.plugin.KotlinBasePlugin> {
         tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile>().configureEach {
+            val isTest = name.contains("Test")
             compilerOptions {
-                jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+                jvmTarget.set(
+                    if (isTest) org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+                    else org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_1_8
+                )
+                freeCompilerArgs.add(if (isTest) "-Xjdk-release=17" else "-Xjdk-release=1.8")
             }
         }
     }
     plugins.withType<JavaPlugin> {
         extensions.configure<JavaPluginExtension>("java") {
-            sourceCompatibility = JavaVersion.VERSION_17
-            targetCompatibility = JavaVersion.VERSION_17
+            sourceCompatibility = JavaVersion.VERSION_1_8
+            targetCompatibility = JavaVersion.VERSION_1_8
+        }
+        // The test libraries (JUnit 6) need Java 17, so test classpaths ask for it
+        configurations.matching { it.name.contains("test", ignoreCase = true) && it.isCanBeResolved }.configureEach {
+            attributes.attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 17)
+        }
+        tasks.withType<JavaCompile>().matching { it.name.contains("Test") }.configureEach {
+            sourceCompatibility = "17"
+            targetCompatibility = "17"
         }
     }
 }
@@ -202,6 +216,31 @@ subprojects {
         tasks.matching { it.name == "shadowJar" }.configureEach {
             dependsOn(generateSbom)
             (this as Jar).from(sbomFile) { into("META-INF/sbom") }
+        }
+    }
+}
+
+// The published artifacts must run on Java 8. Looks at every class in the distributed jars, including the
+// bundled libraries, so a dependency update that needs a newer Java fails here too.
+tasks.register("verifyJavaVersion") {
+    group = "verification"
+    description = "Checks that the distributed jars contain no class files newer than Java 8."
+    licenseCarryingJars.forEach { (path, task) -> dependsOn("$path:$task") }
+    doLast {
+        val java8 = 52
+        val problems = licenseCarryingJars.flatMap { (path, task) ->
+            val jar = (project(path).tasks.getByName(task) as AbstractArchiveTask).archiveFile.get().asFile
+            ZipFile(jar).use { zip ->
+                val tooNew = zip.entries().asSequence()
+                    .filter { it.name.endsWith(".class") && !it.name.contains("META-INF/") && !it.name.endsWith("module-info.class") }
+                    .filter { entry -> zip.getInputStream(entry).use { it.readNBytes(8)[7].toInt() > java8 } }
+                    .map { it.name }
+                    .toList()
+                if (tooNew.isEmpty()) emptyList() else listOf("${jar.name}: ${tooNew.size} classes newer than Java 8, for example ${tooNew.first()}")
+            }
+        }
+        if (problems.isNotEmpty()) {
+            throw GradleException(problems.joinToString("\n"))
         }
     }
 }
