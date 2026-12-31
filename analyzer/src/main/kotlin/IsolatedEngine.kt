@@ -101,10 +101,20 @@ class IsolatedEngine private constructor(private val source: Source) : AutoClose
                 listOf(source.url)
             }
         }
-        val created = URLClassLoader(urls.toTypedArray(), ClassLoader.getPlatformClassLoader())
+        val created = URLClassLoader(urls.toTypedArray(), jdkClassLoader())
         engineLoader = created
         return created
     }
+
+    /**
+     * The loader that sees the JDK classes and nothing of the application: the platform loader on Java 9 and later.
+     * Java 8 has none, there the extension loader holds the JDK classes. It is looked up by name, because with
+     * java.system.class.loader set it is not the direct parent of the system loader.
+     */
+    private fun jdkClassLoader(): ClassLoader? =
+        ClassLoader::class.java.methods.firstOrNull { it.name == "getPlatformClassLoader" }?.invoke(null) as ClassLoader?
+            ?: generateSequence(ClassLoader.getSystemClassLoader()) { it.parent }
+                .firstOrNull { it.javaClass.name == "sun.misc.Launcher\$ExtClassLoader" }
 
     /** The URLs the engine classes are loaded from; the engine is created if it does not exist yet. */
     internal fun engineUrls(): List<URL> = (engineClassLoader() as URLClassLoader).urLs.toList()

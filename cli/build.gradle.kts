@@ -22,8 +22,44 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+// Runs the built artifacts on real JDKs. Not part of check, because it needs all of them installed.
+val compatibility: SourceSet by sourceSets.creating
+
+dependencies {
+    "compatibilityImplementation"(project(":analyzer"))
+}
+
+val compatibilityTest = tasks.register<Test>("compatibilityTest") {
+    group = "verification"
+    description = "Runs the CLI jar and the library on each Java version in -PcompatibilityJavaVersions."
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags("compatibility") }
+
+    val versions = providers.gradleProperty("compatibilityJavaVersions").getOrElse("8,11,17,25")
+        .split(",").map { it.trim().toInt() }
+    val launchers = versions.associateWith { version ->
+        javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(version)) }
+    }
+    // It tests the installed JDKs, which Gradle does not track, so earlier results are never reused
+    outputs.upToDateWhen { false }
+    // The test compiles a library with --release 21, which needs a JDK of at least that version
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
+    val cliJar = tasks.shadowJar.flatMap { it.archiveFile }
+    val libraryClasspath = compatibility.runtimeClasspath
+    dependsOn(tasks.shadowJar, compatibility.classesTaskName)
+    doFirst {
+        systemProperty("ktm.cli.jar", cliJar.get().asFile.path)
+        systemProperty("ktm.library.classpath", libraryClasspath.asPath)
+        systemProperty(
+            "ktm.java.executables",
+            launchers.entries.joinToString(File.pathSeparator) { it.value.get().executablePath.asFile.path }
+        )
+    }
+}
+
 tasks.test {
-    useJUnitPlatform()
+    useJUnitPlatform { excludeTags("compatibility") }
     // An own temp directory for the test JVM, set before it starts, so a test that checks for files in it sees only its
     // own files and not those of other processes, for example the analyzer tests of a parallel build.
     val testTemp = layout.buildDirectory.dir("test-tmp")
@@ -37,7 +73,7 @@ tasks.test {
 
 // One check over all distributed jars; it builds them, so it is attached to this module only.
 tasks.check {
-    dependsOn(":verifyLicenseFiles")
+    dependsOn(":verifyLicenseFiles", ":verifyJavaVersion")
 }
 
 application {

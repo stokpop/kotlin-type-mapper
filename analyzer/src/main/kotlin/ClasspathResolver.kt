@@ -82,10 +82,19 @@ private fun resolveMavenClasspath(projectRoot: File, includeScope: String): List
 /** The entries of a path-separated classpath. An empty piece is skipped: it would be the working directory, and a module without dependencies, such as a parent POM, has an empty classpath file. */
 internal fun classpathEntries(text: String): List<File> = text.trim().split(File.pathSeparator).filter { it.isNotBlank() }.map(::File)
 
+private const val FAILURE_OUTPUT_LINES = 20
+
 private fun runCommand(workDir: File, vararg command: String): String {
     val process = ProcessBuilder(*command).directory(workDir).redirectErrorStream(true).start()
     val output = process.inputStream.bufferedReader().readText()
-    process.waitFor()
+    val exitCode = process.waitFor()
+    if (exitCode != 0) {
+        System.err.println(
+            "WARNING: classpath resolution failed, types from dependencies can be unresolved. " +
+                "'${command.joinToString(" ")}' exited with $exitCode:\n" +
+                output.trimEnd().lines().takeLast(FAILURE_OUTPUT_LINES).joinToString("\n")
+        )
+    }
     return output
 }
 

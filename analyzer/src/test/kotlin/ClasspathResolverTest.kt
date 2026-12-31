@@ -21,7 +21,9 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.DisabledOnOs
 import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.PrintStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -112,5 +114,26 @@ class ClasspathResolverTest {
         assertEquals(emptyList<File>(), classpathEntries(""), "an empty classpath, such as the one of a parent POM")
         assertEquals(emptyList<File>(), classpathEntries("  \n"), "a blank classpath")
         assertEquals(listOf(File("a.jar"), File("b.jar")), classpathEntries("a.jar$separator$separator" + "b.jar\n"), "an empty piece in the middle")
+    }
+
+    @Test
+    fun `a failing build tool is reported with its exit code and output`() {
+        File(project, "settings.gradle.kts").writeText("rootProject.name = \"sample\"\n")
+        File(project, "build.gradle.kts").writeText("throw GradleException(\"broken on purpose\")\n")
+        copyWrapper()
+        val original = System.err
+        val errors = ByteArrayOutputStream()
+        val classpath = try {
+            System.setErr(PrintStream(errors))
+            resolveProjectClasspath(project)
+        } finally {
+            System.setErr(original)
+        }
+
+        assertEquals(emptyList<File>(), classpath)
+        val warning = errors.toString()
+        assertTrue(warning.startsWith("WARNING: classpath resolution failed"), warning)
+        assertTrue(warning.contains("./gradlew") && warning.contains("exited with 1"), warning)
+        assertTrue(warning.contains("broken on purpose"), warning)
     }
 }

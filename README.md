@@ -25,6 +25,12 @@ Analysis uses the Kotlin **K1 analysis API** (embedded compiler internals: `Kotl
 
 The memory-check demo project is downloaded automatically into `cli/build/memory-check/` from [github.com/stokpop/memory-check](https://github.com/stokpop/memory-check) on first run and cleaned by `./gradlew clean`.
 
+## Requirements
+
+- **Java 8 or later** runs the command-line tool and the library. Building this project needs a newer JDK (CI uses 21).
+- Automatic classpath resolution runs your Gradle or Maven build, which needs a Java version that the build tool itself supports. Gradle 9, for example, needs Java 17 or later. Without one, pass the jars with `--classpath`.
+- **Kotlin language support** is limited to what the K1 frontend of the bundled compiler understands. Some newer features, such as context parameters and explicit backing fields, give unresolved references and missing types. Run `ktm query <file> unresolved-references` to check.
+
 ## CLI usage
 
 > **Experimental.** The command-line tool is experimental. Its commands, options, output formats and exit codes can change in a new release, also in a minor one. For stable use, call the library (see "Library usage") and its API. The JSON output format has its own `schemaVersion`.
@@ -345,7 +351,7 @@ ast.typeAliasChainOf("com.example.A")                  // -> ["com.example.A", "
 How an analysis runs:
 
 - **Engine classes already on the classpath** (the command-line tool, engine tests): the analysis runs in-process.
-- **Otherwise** (the normal case for the library): the engine is loaded in place from the entries of the analyzer jar, in a private classloader whose only parent is the JDK. Nothing is extracted. The result crosses the boundary as JSON and is parsed with your copy of the model classes.
+- **Otherwise** (the normal case for the library): the engine is loaded in place from the entries of the analyzer jar, in a private classloader whose only parent is the JDK (the platform loader, or the extension loader on Java 8). Nothing is extracted. The result crosses the boundary as JSON and is parsed with your copy of the model classes.
 - One file must exist on disk, because the compiler reads it by path: the plain Kotlin standard library that the analysed code sees (about 2 MB; the analysed code never sees the classes that are bundled in the engine). It is written on the first analysis to a new directory `ktm-engine-<random>` in `java.io.tmpdir`, which only the current user can use, and deleted when the engine is closed. Nothing from it is executed. A process that dies before it closes the engine leaves about 2 MB behind, and on Windows a file the compiler still has open cannot be deleted.
 - If the temp directory is not writable, the analysis fails with a message that names `java.io.tmpdir` and `typemapper.engine.classpath`. Pointing `typemapper.engine.classpath` at a plain engine jar needs no files at all.
 
@@ -493,6 +499,14 @@ Each type argument has:
 ```bash
 ./gradlew test
 ```
+
+`./gradlew check` fails when a distributed jar contains a class newer than Java 8. To run the built command-line tool and library on real JDKs (8, 11, 17 and 25 must be installed):
+
+```bash
+./gradlew compatibilityTest
+```
+
+Use `-PcompatibilityJavaVersions=8,21` to choose other versions.
 
 ## Releasing
 
