@@ -41,10 +41,10 @@ val compatibilityTest = tasks.register<Test>("compatibilityTest") {
     val launchers = versions.associateWith { version ->
         javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(version)) }
     }
-    // The system properties below are set too late for up-to-date checks, so declare what they depend on
-    inputs.property("javaVersions", versions)
-    inputs.file(tasks.shadowJar.flatMap { it.archiveFile })
-    inputs.files(compatibility.runtimeClasspath)
+    // It tests the installed JDKs, which Gradle does not track, so earlier results are never reused
+    outputs.upToDateWhen { false }
+    // The test compiles a library with --release 21, which needs a JDK of at least that version
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
     val cliJar = tasks.shadowJar.flatMap { it.archiveFile }
     val libraryClasspath = compatibility.runtimeClasspath
     dependsOn(tasks.shadowJar, compatibility.classesTaskName)

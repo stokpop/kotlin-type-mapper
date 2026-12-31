@@ -56,6 +56,13 @@ class JavaCompatibilityTest {
         assertLibraryTypeResolved(TypedAstJson.load(output))
     }
 
+    @ParameterizedTest
+    @MethodSource("javaExecutables")
+    fun `the engine stays isolated under a custom system class loader`(java: String) {
+        run(java, "-Djava.system.class.loader=CustomSystemLoader", "-cp", System.getProperty("ktm.library.classpath"),
+            "EngineIsolationSmoke")
+    }
+
     private fun source(): File {
         val sources = File(directory, "src").apply { mkdirs() }
         return File(sources, "Sample.kt").apply {
