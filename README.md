@@ -79,8 +79,58 @@ The CLI (`ktm analyze`) and the library with `autoResolveClasspath = true` resol
 - **Maven:** runs `mvn` from the `PATH` (a `mvnw` is not used) for the scopes `runtime` and `compile`, so `provided` dependencies are found too.
 - **Not included:** test dependencies. Compiled class directories (`build/classes/{kotlin,java,groovy}/main`, `target/classes`) are added.
 - **One list:** in a multi-module build the classpaths of all modules are merged. A module sees the dependencies of the others.
-- **Explicit classpath:** in the CLI, `--classpath` replaces the resolution. In the library, `autoResolveClasspath = true` wins: `classpathJars` is ignored then, so leave it `false` to pass your own jars.
+- **Explicit classpath:** in the CLI, `--classpath` or `--classpath-file` replaces the resolution. In the library, `autoResolveClasspath = true` wins: `classpathJars` is ignored then, so leave it `false` to pass your own jars.
 - Not tested on Windows: the wrapper is started as `./gradlew`.
+
+### Passing the classpath yourself
+
+```bash
+ktm analyze -cp a.jar -cp b.jar -o result.json src/main/kotlin
+ktm analyze -cp a.jar:b.jar -o result.json src/main/kotlin    # ; instead of : on Windows
+ktm analyze --classpath-file target/ktm-classpath.txt -o result.json src/main/kotlin
+```
+
+A classpath file holds one entry per line, or entries joined with the path separator. `ktm analyze` fails when the classpath is incomplete, because types would be silently missing:
+
+- an entry that is not an existing jar file or directory, or an empty classpath file;
+- a Gradle or Maven resolution that fails, or a resolved jar that does not exist. Build the project first; a Maven project with several modules needs `mvn install`.
+
+With `--lenient-classpath` these are warnings and the analysis continues. The library is lenient by default; set `strictClasspath = true` on a `KotlinTypeMapper`, or call `requireUsableClasspath`, to get a `ClasspathException` instead.
+
+With Maven, write the file like this:
+
+```bash
+mvn dependency:build-classpath -Dmdep.outputFile=target/ktm-classpath.txt
+```
+
+With Gradle (Kotlin DSL), add a task and run `./gradlew ktmClasspath`, which writes `build/ktm-classpath.txt`:
+
+```kotlin
+tasks.register("ktmClasspath") {
+    val classpath = sourceSets.main.get().compileClasspath
+    val output = layout.buildDirectory.file("ktm-classpath.txt")
+    outputs.upToDateWhen { false }
+    doLast {
+        output.get().asFile.apply { parentFile.mkdirs() }.writeText(classpath.asPath)
+    }
+}
+```
+
+### Arguments from a file
+
+`@args.txt` reads arguments from the file `args.txt`, for any command and option:
+
+```bash
+ktm analyze @args.txt -o result.json src/main/kotlin
+```
+
+```text
+# comment lines are allowed
+-cp a.jar
+-cp "libs with space/b.jar"
+```
+
+Put a value with spaces in quotes. A backslash is an escape character in this file, so write Windows paths with `/` or `\\`. A `--classpath-file` has neither rule: its paths are read as they are.
 
 ### Step-by-step walkthrough
 

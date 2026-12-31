@@ -18,18 +18,48 @@ package nl.stokpop.typemapper.analyzer
 import java.io.File
 import java.nio.file.Files
 
+/** The classpath is incomplete, so types from dependencies would be unresolved. [problems] lists every reason. */
+class ClasspathException(val problems: List<String>) :
+    RuntimeException("Incomplete classpath:\n" + problems.joinToString("\n") { "- $it" })
+
+/** Throws a [ClasspathException] that lists every entry that is not an existing jar file or directory. */
+fun requireUsableClasspath(entries: List<File>) {
+    val problems = entries
+        .filterNot { it.isDirectory || (it.isFile && it.extension == "jar") }
+        .map { "not a jar file or directory: $it" }
+    if (problems.isNotEmpty()) {
+        throw ClasspathException(problems)
+    }
+}
+
 /** Resolves the compile and runtime classpath for a Gradle or Maven project rooted at [projectRoot].
  *  Returns both dependency jars and the project's own compiled class directories. */
-fun resolveProjectClasspath(projectRoot: File): List<File> = when {
+fun resolveProjectClasspath(projectRoot: File): List<File> = resolveProjectClasspath(projectRoot, strict = false)
+
+/**
+ * Like [resolveProjectClasspath]. When [strict], a failing build tool or a missing jar throws a
+ * [ClasspathException]; otherwise each is printed as a warning and the rest of the classpath is returned.
+ */
+fun resolveProjectClasspath(projectRoot: File, strict: Boolean): List<File> {
+    val problems = mutableListOf<String>()
+    val classpath = resolveProjectClasspath(projectRoot, problems)
+    if (strict && problems.isNotEmpty()) {
+        throw ClasspathException(problems.distinct())
+    }
+    problems.distinct().forEach { System.err.println("WARNING: $it") }
+    return classpath
+}
+
+private fun resolveProjectClasspath(projectRoot: File, problems: MutableList<String>): List<File> = when {
     File(projectRoot, "settings.gradle.kts").exists() || File(projectRoot, "settings.gradle").exists()
         || File(projectRoot, "build.gradle.kts").exists() || File(projectRoot, "build.gradle").exists() ->
-        (resolveGradleClasspath(projectRoot) + resolveGradleClassDirs(projectRoot)).distinct()
+        (resolveGradleClasspath(projectRoot, problems) + resolveGradleClassDirs(projectRoot)).distinct()
     File(projectRoot, "pom.xml").exists() ->
-        (resolveMavenClasspath(projectRoot) + resolveMavenClassDirs(projectRoot)).distinct()
+        (resolveMavenClasspath(projectRoot, problems) + resolveMavenClassDirs(projectRoot)).distinct()
     else -> emptyList()
 }
 
-private fun resolveGradleClasspath(projectRoot: File): List<File> {
+private fun resolveGradleClasspath(projectRoot: File, problems: MutableList<String>): List<File> {
     val initScript = File.createTempFile("typemapper-init", ".gradle.kts").apply {
         deleteOnExit()
         writeText("""
@@ -53,30 +83,28 @@ private fun resolveGradleClasspath(projectRoot: File): List<File> {
         """.trimIndent())
     }
     val gradlew = if (File(projectRoot, "gradlew").exists()) "./gradlew" else "gradle"
-    val output = runCommand(projectRoot, gradlew, "-q", "typeMapperPrintClasspath",
+    val output = runCommand(projectRoot, problems, gradlew, "-q", "typeMapperPrintClasspath",
         "--init-script", initScript.absolutePath)
     // Collect ALL TYPEMAPPER_CP: lines — allprojects emits one per subproject.
-    return parseAllClasspathOutput(output, "TYPEMAPPER_CP:")
+    return existingEntries(parseAllClasspathOutput(output, "TYPEMAPPER_CP:"), problems)
 }
 
-private fun resolveMavenClasspath(projectRoot: File): List<File> {
+private fun resolveMavenClasspath(projectRoot: File, problems: MutableList<String>): List<File> {
     // Scope runtime holds the compile and runtime dependencies, scope compile the compile, provided and system ones.
     // Both are needed: provided dependencies are only on the compile classpath, runtime ones only on the runtime one.
-    return (resolveMavenClasspath(projectRoot, "runtime") + resolveMavenClasspath(projectRoot, "compile")).distinct()
+    return (resolveMavenClasspath(projectRoot, "runtime", problems) + resolveMavenClasspath(projectRoot, "compile", problems))
+        .distinct()
 }
 
-private fun resolveMavenClasspath(projectRoot: File, includeScope: String): List<File> {
+private fun resolveMavenClasspath(projectRoot: File, includeScope: String, problems: MutableList<String>): List<File> {
     // Write a separate .classpath file per module using Maven's ${project.artifactId} property,
     // then collect and merge them. This handles multi-module builds correctly.
     val outputDir = Files.createTempDirectory("typemapper-cp-").toFile().apply { deleteOnExit() }
-    runCommand(projectRoot, "mvn", "-q", "dependency:build-classpath",
+    runCommand(projectRoot, problems, "mvn", "-q", "dependency:build-classpath",
         "-Dmdep.outputFile=${outputDir.absolutePath}/\${project.artifactId}.classpath",
         "-DincludeScope=$includeScope")
-    return outputDir.listFiles()
-        ?.flatMap { f -> classpathEntries(f.readText()) }
-        ?.filter { it.exists() }
-        ?.distinct()
-        ?: emptyList()
+    val entries = outputDir.listFiles()?.flatMap { f -> classpathEntries(f.readText()) }?.distinct() ?: emptyList()
+    return existingEntries(entries, problems)
 }
 
 /** The entries of a path-separated classpath. An empty piece is skipped: it would be the working directory, and a module without dependencies, such as a parent POM, has an empty classpath file. */
@@ -84,13 +112,20 @@ internal fun classpathEntries(text: String): List<File> = text.trim().split(File
 
 private const val FAILURE_OUTPUT_LINES = 20
 
-private fun runCommand(workDir: File, vararg command: String): String {
+/** A missing directory is normal, a source set without sources has none. A missing jar means lost types. */
+private fun existingEntries(entries: List<File>, problems: MutableList<String>): List<File> {
+    val (existing, missing) = entries.partition { it.exists() }
+    missing.filter { it.extension == "jar" }.forEach { problems.add("missing jar, build the project first: $it") }
+    return existing
+}
+
+private fun runCommand(workDir: File, problems: MutableList<String>, vararg command: String): String {
     val process = ProcessBuilder(*command).directory(workDir).redirectErrorStream(true).start()
     val output = process.inputStream.bufferedReader().readText()
     val exitCode = process.waitFor()
     if (exitCode != 0) {
-        System.err.println(
-            "WARNING: classpath resolution failed, types from dependencies can be unresolved. " +
+        problems.add(
+            "classpath resolution failed, types from dependencies can be unresolved. " +
                 "'${command.joinToString(" ")}' exited with $exitCode:\n" +
                 output.trimEnd().lines().takeLast(FAILURE_OUTPUT_LINES).joinToString("\n")
         )
@@ -112,7 +147,6 @@ private fun parseAllClasspathOutput(output: String, marker: String): List<File> 
     output.lines()
         .filter { it.startsWith(marker) }
         .flatMap { classpathEntries(it.removePrefix(marker)) }
-        .filter { it.exists() }
         .distinct()
 
 /**

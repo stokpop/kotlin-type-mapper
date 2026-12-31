@@ -55,6 +55,13 @@ class KotlinTypeMapper(
     ) : this(listOf(sourceDir), classpathJars, autoResolveClasspath)
 
     /**
+     * When true, [analyze] throws a [ClasspathException] if the classpath is incomplete: an entry of
+     * [classpathJars] that is not a jar file or directory, or, with [autoResolveClasspath], a failing build
+     * tool or a missing jar. By default the analysis warns and continues with what it has.
+     */
+    var strictClasspath: Boolean = false
+
+    /**
      * Analyses all Kotlin files in [sourceDirs] and returns the result in memory.
      * Use [fromSources] to analyse source code that is already available as strings
      * without any disk I/O.
@@ -70,12 +77,16 @@ class KotlinTypeMapper(
             autoResolveClasspath -> {
                 val projectRoot = sourceDirs.firstNotNullOfOrNull { findProjectRoot(it) }
                 if (projectRoot != null) {
-                    resolveProjectClasspath(projectRoot)
+                    resolveProjectClasspath(projectRoot, strictClasspath)
                 } else {
                     emptyList()
                 }
             }
-            else -> classpathJars
+            else -> classpathJars.also {
+                if (strictClasspath) {
+                    requireUsableClasspath(it)
+                }
+            }
         }
 
         return analyzeKotlinProject(kotlinFiles, sourceRoot, classpath)
