@@ -86,7 +86,7 @@ class AnalyzeCommand : CliktCommand("analyze") {
             val entries = (classpath + classpathFiles.flatMap { it.readLines() })
                 .flatMap { it.split(File.pathSeparator) }
                 .filter { it.isNotBlank() }
-                .map { File(it.trim()) }
+                .map { File(it) }
             if (verbose) {
                 echo("Classpath (explicit): ${entries.size} entries", err = true)
                 entries.forEach { entry -> echo("  cp: $entry", err = true) }

@@ -63,6 +63,21 @@ class ClasspathInputTest {
     }
 
     @Test
+    @DisabledOnOs(OS.WINDOWS, disabledReason = "Windows has no file names that end in a space")
+    fun `paths are read as they are, also with a space at the end`() {
+        library("First")
+        library("Second")
+        val first = File(directory, "classes-First").copyRecursivelyTo("first ")
+        val second = File(directory, "classes-Second").copyRecursivelyTo("second ")
+        val classpathFile = File(directory, "classpath.txt").apply { writeText(first.path + "\n") }
+
+        val run = analyze("--classpath-file", classpathFile.path, "-cp", second.path)
+
+        assertEquals(0, run.exitCode, run.log)
+        assertEquals(listOf("lib.First", "lib.Second"), returnTypes())
+    }
+
+    @Test
     fun `missing entries fail the run and are all named`() {
         val first = File(directory, "missing-1.jar").path
         val second = File(directory, "missing-2.jar").path
@@ -175,6 +190,12 @@ class ClasspathInputTest {
         }
         assertTrue(finished, "timed out: ${log.readText()}")
         return Run(process.exitValue(), log.readText())
+    }
+
+    private fun File.copyRecursivelyTo(name: String): File {
+        val target = File(directory, name)
+        copyRecursively(target)
+        return target
     }
 
     private fun returnTypes(): List<String> =
