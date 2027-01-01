@@ -188,4 +188,22 @@ class ConstructorDeclarationTest {
 
         assertEquals(listOf(3 to 15, 4 to 16), found.map { it.line to it.column })
     }
+
+    @Test
+    fun `the range of a primary constructor ends at its closing parenthesis, not at the end of the class`() {
+        val found = constructors(
+            """
+            package com.example
+
+            class Foo(
+                name: String,
+            ) {
+                val upper = name.uppercase()
+            }
+            """
+        ).single()
+
+        assertEquals(3 to 10, found.line to found.column)
+        assertEquals(5 to 1, found.endLine to found.endColumn)
+    }
 }

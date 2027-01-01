@@ -174,7 +174,7 @@ data class DeclarationAst(
     val name: String,
     val fqName: String,
     val containingDeclaration: String,
-    val returnType: TypeAst? = null,            // function only
+    val returnType: TypeAst? = null,            // function and constructor
     val type: TypeAst? = null,                  // property / variable only
     val parameters: List<ParameterAst> = emptyList(),
     val annotations: List<AnnotationAst> = emptyList(),

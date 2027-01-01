@@ -355,7 +355,7 @@ This is the same model as in PMD's Java AST: it has a node for a constructor tha
 
 ### How to deal with an implicit member in a rule
 
-1. **Syntax first.** Whether a class has a written primary constructor, secondary constructors or none is visible in the PMD Kotlin syntax tree. "No written constructor" means that the default one exists. This needs no help from ktm.
+1. **Syntax first.** Whether a class has a written primary constructor, secondary constructors or none is visible in the PMD Kotlin syntax tree. "No written constructor" means that the default one exists, except for an `expect class`: there the actual class decides which constructors exist. This needs no help from ktm.
 2. **A call site, when the implicit member is used.** The constructor call `Plain()` is a call site with the callee `com.example.Plain.<init>`, and a call of a generated member such as `Point(1, 2).copy()` is a call site with `com.example.Point.copy`. The queries `constructorCallsOf` and `callsMatching` find them.
 3. **A type, when a rule needs one.** If a rule needs a type that the source implies, ktm can deliver it as a type on an existing declaration. Facts that are not types, such as whether a parameter has a default, are not added: the syntax tree has the written ones.
 
