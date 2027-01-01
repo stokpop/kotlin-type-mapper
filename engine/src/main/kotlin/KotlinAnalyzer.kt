@@ -125,6 +125,15 @@ fun analyzeKotlinSources(sources: Map<String, String>, extraClasspath: List<File
     return analyzeNamedSources(namedSources, "", extraClasspath, stdlibRoot)
 }
 
+// The compiler fails with an internal error on an entry it cannot read, so those are left out here
+private fun usableClasspathEntries(requested: List<File>): List<File> {
+    val (usable, unusable) = requested.partition { it.isDirectory || (it.isFile && it.extension == "jar") }
+    unusable.forEach {
+        System.err.println("WARNING: skipping classpath entry that is not a jar file or directory: $it")
+    }
+    return usable
+}
+
 /**
  * Core K1 analysis pipeline shared by [analyzeKotlinProject] and [analyzeKotlinSources].
  *
@@ -142,9 +151,10 @@ fun analyzeKotlinSources(sources: Map<String, String>, extraClasspath: List<File
 private fun analyzeNamedSources(
     namedSources: List<NamedSource>,
     sourceRootPath: String,
-    extraClasspath: List<File>,
+    requestedClasspath: List<File>,
     stdlibRoot: File?,
 ): TypedAst {
+    val extraClasspath = usableClasspathEntries(requestedClasspath)
     val configuration = CompilerConfiguration()
     configuration.put(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY, MessageCollector.NONE)
     configuration.put(CommonConfigurationKeys.MODULE_NAME, "typemapper")

@@ -13,9 +13,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import nl.stokpop.typemapper.analyzer.ClasspathException
 import nl.stokpop.typemapper.analyzer.classpathEntries
 import nl.stokpop.typemapper.analyzer.resolveProjectClasspath
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.DisabledOnOs
@@ -135,5 +137,33 @@ class ClasspathResolverTest {
         assertTrue(warning.startsWith("WARNING: classpath resolution failed"), warning)
         assertTrue(warning.contains("./gradlew") && warning.contains("exited with 1"), warning)
         assertTrue(warning.contains("broken on purpose"), warning)
+    }
+
+    @Test
+    fun `a strict resolution fails on the jar of a module that is not built`() {
+        File(project, "settings.gradle.kts").writeText("rootProject.name = \"sample\"\ninclude(\"lib\", \"app\")\n")
+        File(project, "lib").mkdirs()
+        File(project, "lib/build.gradle.kts").writeText("plugins { `java-library` }\n")
+        File(project, "app").mkdirs()
+        File(project, "app/build.gradle.kts").writeText("plugins { java }\ndependencies { implementation(project(\":lib\")) }\n")
+        copyWrapper()
+
+        val failure = assertThrows(ClasspathException::class.java) { resolveProjectClasspath(project, strict = true) }
+
+        val jar = File(project.canonicalFile, "lib/build/libs/lib.jar")
+        assertEquals(listOf("missing jar, build the project first: $jar"), failure.problems)
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS, disabledReason = "Windows has no executable permission")
+    fun `a strict resolution fails when the build tool cannot be started`() {
+        File(project, "settings.gradle.kts").writeText("rootProject.name = \"sample\"\n")
+        File(project, "gradlew").writeText("#!/bin/sh\n")
+
+        val failure = assertThrows(ClasspathException::class.java) { resolveProjectClasspath(project, strict = true) }
+
+        val problem = failure.problems.single()
+        assertTrue(problem.startsWith("classpath resolution failed"), problem)
+        assertTrue(problem.contains("could not be started"), problem)
     }
 }
