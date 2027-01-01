@@ -77,7 +77,8 @@ The CLI (`ktm analyze`) and the library with `autoResolveClasspath = true` resol
 - **Project root:** the outermost parent directory with a `settings.gradle(.kts)` or `build.gradle(.kts)`, else the outermost one with a `pom.xml`. No build file means no dependency classpath.
 - **Gradle:** runs `./gradlew` when the project root has a `gradlew`, else `gradle` from the `PATH`. It reads `compileClasspath` and `runtimeClasspath` of every project and merges them into one list, so `compileOnly` dependencies are found too.
 - **Maven:** runs `mvn` from the `PATH` (a `mvnw` is not used) for the scopes `runtime` and `compile`, so `provided` dependencies are found too.
-- **Not included:** test dependencies. Compiled class directories (`build/classes/{kotlin,java,groovy}/main`, `target/classes`) are added.
+- **Compiled classes:** `build/classes/{kotlin,java,groovy}/main` and `target/classes` are added.
+- **Tests:** test dependencies are left out by default. Add `--include-test-classpath` (library: `includeTestClasspath = true`) to also resolve `testCompileClasspath` and `testRuntimeClasspath` (Maven: scope `test`) and the compiled test classes. Pass the test sources too, for example `-s src/test/kotlin`. Other source sets, such as `integrationTest`, are not included.
 - **One list:** in a multi-module build the classpaths of all modules are merged. A module sees the dependencies of the others.
 - **Explicit classpath:** in the CLI, `--classpath` or `--classpath-file` replaces the resolution. In the library, `autoResolveClasspath = true` wins: `classpathJars` is ignored then, so leave it `false` to pass your own jars.
 - Not tested on Windows: the wrapper is started as `./gradlew`.
