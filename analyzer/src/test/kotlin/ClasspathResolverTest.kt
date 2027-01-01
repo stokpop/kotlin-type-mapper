@@ -153,4 +153,17 @@ class ClasspathResolverTest {
         val jar = File(project.canonicalFile, "lib/build/libs/lib.jar")
         assertEquals(listOf("missing jar, build the project first: $jar"), failure.problems)
     }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS, disabledReason = "Windows has no executable permission")
+    fun `a strict resolution fails when the build tool cannot be started`() {
+        File(project, "settings.gradle.kts").writeText("rootProject.name = \"sample\"\n")
+        File(project, "gradlew").writeText("#!/bin/sh\n")
+
+        val failure = assertThrows(ClasspathException::class.java) { resolveProjectClasspath(project, strict = true) }
+
+        val problem = failure.problems.single()
+        assertTrue(problem.startsWith("classpath resolution failed"), problem)
+        assertTrue(problem.contains("could not be started"), problem)
+    }
 }

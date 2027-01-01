@@ -16,6 +16,7 @@
 package nl.stokpop.typemapper.analyzer
 
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 
 /** The classpath is incomplete, so types from dependencies would be unresolved. [problems] lists every reason. */
@@ -120,15 +121,18 @@ private fun existingEntries(entries: List<File>, problems: MutableList<String>):
 }
 
 private fun runCommand(workDir: File, problems: MutableList<String>, vararg command: String): String {
-    val process = ProcessBuilder(*command).directory(workDir).redirectErrorStream(true).start()
+    val failure = "classpath resolution failed, types from dependencies can be unresolved. '${command.joinToString(" ")}'"
+    val process = try {
+        ProcessBuilder(*command).directory(workDir).redirectErrorStream(true).start()
+    } catch (e: IOException) {
+        problems.add("$failure could not be started: ${e.message}")
+        return ""
+    }
     val output = process.inputStream.bufferedReader().readText()
     val exitCode = process.waitFor()
     if (exitCode != 0) {
-        problems.add(
-            "classpath resolution failed, types from dependencies can be unresolved. " +
-                "'${command.joinToString(" ")}' exited with $exitCode:\n" +
-                output.trimEnd().lines().takeLast(FAILURE_OUTPUT_LINES).joinToString("\n")
-        )
+        val lastLines = output.trimEnd().lines().takeLast(FAILURE_OUTPUT_LINES).joinToString("\n")
+        problems.add("$failure exited with $exitCode:\n$lastLines")
     }
     return output
 }

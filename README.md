@@ -92,7 +92,7 @@ ktm analyze --classpath-file target/ktm-classpath.txt -o result.json src/main/ko
 
 A classpath file holds one entry per line, or entries joined with the path separator. `ktm analyze` fails when the classpath is incomplete, because types would be silently missing:
 
-- an entry that is not an existing jar file or directory, or an empty classpath file;
+- an entry that is not an existing jar file or directory, or classpath files without any entry (one empty file next to other entries is fine: Maven writes one for a module without dependencies);
 - a Gradle or Maven resolution that fails, or a resolved jar that does not exist. Build the project first; a Maven project with several modules needs `mvn install`.
 
 With `--lenient-classpath` these are warnings and the analysis continues. The library is lenient by default; set `strictClasspath = true` on a `KotlinTypeMapper`, or call `requireUsableClasspath`, to get a `ClasspathException` instead.
