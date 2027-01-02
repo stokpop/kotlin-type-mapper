@@ -70,7 +70,8 @@ private fun resolveProjectClasspath(
 
 private fun resolveGradleClasspath(projectRoot: File, includeTests: Boolean, problems: MutableList<String>): List<File> {
     val testConfigurations = if (includeTests) listOf("testCompileClasspath", "testRuntimeClasspath") else emptyList()
-    val configurationNames = (listOf("compileClasspath", "runtimeClasspath") + testConfigurations)
+    // The test ones first: they can hold a newer version of a main dependency, and the first jar with a class wins
+    val configurationNames = (testConfigurations + listOf("compileClasspath", "runtimeClasspath"))
         .joinToString { "\"$it\"" }
     val initScript = File.createTempFile("typemapper-init", ".gradle.kts").apply {
         deleteOnExit()

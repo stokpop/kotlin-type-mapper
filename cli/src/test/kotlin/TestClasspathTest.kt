@@ -82,6 +82,25 @@ class TestClasspathTest {
     }
 
     @Test
+    fun `the version of a dependency that the tests use wins over the older one of the main code`() {
+        versionedJar("1.0", "")
+        versionedJar("2.0", "public static int newer() { return 1; }")
+        File(project, "settings.gradle.kts").writeText("rootProject.name = \"sample\"\n")
+        File(project, "build.gradle.kts").writeText(
+            "plugins { java }\nrepositories { flatDir { dirs(\"libs\") } }\n" +
+                "dependencies {\n implementation(\"lib:versioned:1.0\")\n testImplementation(\"lib:versioned:2.0\")\n }\n"
+        )
+        copyWrapper()
+        val sources = File(project, "src/test/kotlin").apply { mkdirs() }
+        File(sources, "NewerTest.kt").writeText("fun newer() = lib.Versioned.newer()\n")
+
+        val run = run(sources, "--include-test-classpath")
+
+        assertEquals(0, run.exitCode, run.log)
+        assertEquals(listOf("kotlin.Int"), returnTypes(output()))
+    }
+
+    @Test
     fun `--include-test-classpath with an explicit classpath is an error`() {
         val run = analyze("--include-test-classpath", "-cp", project.path)
 
@@ -107,6 +126,10 @@ class TestClasspathTest {
     private fun analyze(vararg arguments: String): Run {
         val sources = File(project, "src/test/kotlin").apply { mkdirs() }
         File(sources, "SampleTest.kt").writeText("fun testing() = lib.Testing()\nfun helper() = lib.Helper()\n")
+        return run(sources, *arguments)
+    }
+
+    private fun run(sources: File, vararg arguments: String): Run {
         val log = File(project, "cli.log")
         val java = File(System.getProperty("java.home"), "bin/java").path
         val process = ProcessBuilder(
@@ -142,6 +165,21 @@ class TestClasspathTest {
         JarOutputStream(jar.outputStream()).use { out ->
             out.putNextEntry(JarEntry("$packageName/$className.class"))
             out.write(File(classes, "$packageName/$className.class").readBytes())
+        }
+    }
+
+    private fun versionedJar(version: String, body: String) {
+        val source = File(project, "java-sources/$version/lib/Versioned.java").apply {
+            parentFile.mkdirs()
+            writeText("package lib; public class Versioned { $body }")
+        }
+        val classes = File(project, "classes-$version")
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", classes.path, source.path))
+        val jar = File(project, "libs/versioned-$version.jar")
+        jar.parentFile.mkdirs()
+        JarOutputStream(jar.outputStream()).use { out ->
+            out.putNextEntry(JarEntry("lib/Versioned.class"))
+            out.write(File(classes, "lib/Versioned.class").readBytes())
         }
     }
 
