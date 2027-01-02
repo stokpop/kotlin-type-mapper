@@ -94,6 +94,21 @@ class ClasspathResolverTest {
     }
 
     @Test
+    fun `the test dependencies and the compiled test classes are added on request`() {
+        createProject()
+        File(project, "build/classes/java/test").mkdirs()
+
+        val without = resolveProjectClasspath(project).map { it.name }
+        val classpath = resolveProjectClasspath(project, strict = true, includeTests = true)
+
+        val names = classpath.map { it.name }
+        assertTrue("test-only-1.0.jar" in names, "testImplementation dependency missing from $names")
+        assertTrue("implementation-dep-1.0.jar" in names, "implementation dependency missing from $names")
+        assertTrue(classpath.any { it.endsWith("build/classes/java/test") }, "compiled test classes missing from $classpath")
+        assertTrue("test" !in without, "compiled test classes must not be on the classpath by default: $without")
+    }
+
+    @Test
     fun `the compiled classes of a module that another module depends on are listed once`() {
         File(project, "settings.gradle.kts").writeText("rootProject.name = \"multi\"\ninclude(\"a\", \"b\")\n")
         File(project, "build.gradle.kts").writeText("")

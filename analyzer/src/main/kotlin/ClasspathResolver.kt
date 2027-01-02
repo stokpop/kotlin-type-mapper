@@ -41,9 +41,13 @@ fun resolveProjectClasspath(projectRoot: File): List<File> = resolveProjectClass
  * Like [resolveProjectClasspath]. When [strict], a failing build tool or a missing jar throws a
  * [ClasspathException]; otherwise each is printed as a warning and the rest of the classpath is returned.
  */
-fun resolveProjectClasspath(projectRoot: File, strict: Boolean): List<File> {
+fun resolveProjectClasspath(projectRoot: File, strict: Boolean): List<File> =
+    resolveProjectClasspath(projectRoot, strict, includeTests = false)
+
+/** Like [resolveProjectClasspath]. With [includeTests], the test dependencies and compiled test classes are added. */
+fun resolveProjectClasspath(projectRoot: File, strict: Boolean, includeTests: Boolean): List<File> {
     val problems = mutableListOf<String>()
-    val classpath = resolveProjectClasspath(projectRoot, problems)
+    val classpath = resolveProjectClasspath(projectRoot, includeTests, problems)
     if (strict && problems.isNotEmpty()) {
         throw ClasspathException(problems.distinct())
     }
@@ -51,16 +55,24 @@ fun resolveProjectClasspath(projectRoot: File, strict: Boolean): List<File> {
     return classpath
 }
 
-private fun resolveProjectClasspath(projectRoot: File, problems: MutableList<String>): List<File> = when {
+private fun resolveProjectClasspath(
+    projectRoot: File,
+    includeTests: Boolean,
+    problems: MutableList<String>,
+): List<File> = when {
     File(projectRoot, "settings.gradle.kts").exists() || File(projectRoot, "settings.gradle").exists()
         || File(projectRoot, "build.gradle.kts").exists() || File(projectRoot, "build.gradle").exists() ->
-        (resolveGradleClasspath(projectRoot, problems) + resolveGradleClassDirs(projectRoot)).distinct()
+        (resolveGradleClasspath(projectRoot, includeTests, problems) + resolveGradleClassDirs(projectRoot, includeTests)).distinct()
     File(projectRoot, "pom.xml").exists() ->
-        (resolveMavenClasspath(projectRoot, problems) + resolveMavenClassDirs(projectRoot)).distinct()
+        (resolveMavenClasspath(projectRoot, includeTests, problems) + resolveMavenClassDirs(projectRoot, includeTests)).distinct()
     else -> emptyList()
 }
 
-private fun resolveGradleClasspath(projectRoot: File, problems: MutableList<String>): List<File> {
+private fun resolveGradleClasspath(projectRoot: File, includeTests: Boolean, problems: MutableList<String>): List<File> {
+    val testConfigurations = if (includeTests) listOf("testCompileClasspath", "testRuntimeClasspath") else emptyList()
+    // The test ones first: they can hold a newer version of a main dependency, and the first jar with a class wins
+    val configurationNames = (testConfigurations + listOf("compileClasspath", "runtimeClasspath"))
+        .joinToString { "\"$it\"" }
     val initScript = File.createTempFile("typemapper-init", ".gradle.kts").apply {
         deleteOnExit()
         writeText("""
@@ -70,7 +82,7 @@ private fun resolveGradleClasspath(projectRoot: File, problems: MutableList<Stri
                         doLast {
                             // The compile classpath holds compileOnly dependencies, the runtime classpath runtimeOnly ones. The files of the
                             // configuration also hold file dependencies, which resolvedArtifacts leaves out.
-                            val files = listOf("compileClasspath", "runtimeClasspath")
+                            val files = listOf($configurationNames)
                                 .mapNotNull { configurations.findByName(it) }
                                 .flatMap { cp -> cp.files.map { it.absolutePath } }
                                 .distinct()
@@ -90,14 +102,18 @@ private fun resolveGradleClasspath(projectRoot: File, problems: MutableList<Stri
     return existingEntries(parseAllClasspathOutput(output, "TYPEMAPPER_CP:"), problems)
 }
 
-private fun resolveMavenClasspath(projectRoot: File, problems: MutableList<String>): List<File> {
+private fun resolveMavenClasspath(projectRoot: File, includeTests: Boolean, problems: MutableList<String>): List<File> {
+    // Scope test holds the dependencies of all scopes
+    if (includeTests) {
+        return resolveMavenScope(projectRoot, "test", problems)
+    }
     // Scope runtime holds the compile and runtime dependencies, scope compile the compile, provided and system ones.
     // Both are needed: provided dependencies are only on the compile classpath, runtime ones only on the runtime one.
-    return (resolveMavenClasspath(projectRoot, "runtime", problems) + resolveMavenClasspath(projectRoot, "compile", problems))
+    return (resolveMavenScope(projectRoot, "runtime", problems) + resolveMavenScope(projectRoot, "compile", problems))
         .distinct()
 }
 
-private fun resolveMavenClasspath(projectRoot: File, includeScope: String, problems: MutableList<String>): List<File> {
+private fun resolveMavenScope(projectRoot: File, includeScope: String, problems: MutableList<String>): List<File> {
     // Write a separate .classpath file per module using Maven's ${project.artifactId} property,
     // then collect and merge them. This handles multi-module builds correctly.
     val outputDir = Files.createTempDirectory("typemapper-cp-").toFile().apply { deleteOnExit() }
@@ -180,26 +196,30 @@ fun findProjectRoot(sourceDir: File): File? {
 
 /**
  * Returns existing Gradle compiled class directories across all modules under [projectRoot].
- * Matches paths of the form: <anything>/build/classes/{kotlin,java,groovy}/main
+ * Matches paths of the form: <anything>/build/classes/{kotlin,java,groovy}/main, and /test with [includeTests].
  */
-private fun resolveGradleClassDirs(projectRoot: File): List<File> =
-    projectRoot.walkTopDown()
+private fun resolveGradleClassDirs(projectRoot: File, includeTests: Boolean): List<File> {
+    val sourceSets = if (includeTests) setOf("main", "test") else setOf("main")
+    return projectRoot.walkTopDown()
         .onEnter { it.name != ".gradle" && it.name != "src" }
         .filter { dir ->
             dir.isDirectory
-                && dir.name == "main"
+                && dir.name in sourceSets
                 && dir.parentFile?.name in setOf("kotlin", "java", "groovy")
                 && dir.parentFile?.parentFile?.name == "classes"
                 && dir.parentFile?.parentFile?.parentFile?.name == "build"
         }
         .toList()
+}
 
 /**
  * Returns existing Maven compiled class directories for all modules under [projectRoot].
- * Walks the directory tree to find every `target/classes` directory, covering
- * single-module and multi-module projects alike.
+ * Walks the directory tree to find every `target/classes` directory, and `target/test-classes`
+ * with [includeTests], covering single-module and multi-module projects alike.
  */
-private fun resolveMavenClassDirs(projectRoot: File): List<File> =
-    projectRoot.walkTopDown()
-        .filter { it.isDirectory && it.name == "classes" && it.parentFile?.name == "target" }
+private fun resolveMavenClassDirs(projectRoot: File, includeTests: Boolean): List<File> {
+    val names = if (includeTests) setOf("classes", "test-classes") else setOf("classes")
+    return projectRoot.walkTopDown()
+        .filter { it.isDirectory && it.name in names && it.parentFile?.name == "target" }
         .toList()
+}

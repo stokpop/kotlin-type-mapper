@@ -61,6 +61,9 @@ class KotlinTypeMapper(
      */
     var strictClasspath: Boolean = false
 
+    /** With [autoResolveClasspath], also resolve the test dependencies and compiled test classes. */
+    var includeTestClasspath: Boolean = false
+
     /**
      * Analyses all Kotlin files in [sourceDirs] and returns the result in memory.
      * Use [fromSources] to analyse source code that is already available as strings
@@ -77,7 +80,7 @@ class KotlinTypeMapper(
             autoResolveClasspath -> {
                 val projectRoot = sourceDirs.firstNotNullOfOrNull { findProjectRoot(it) }
                 if (projectRoot != null) {
-                    resolveProjectClasspath(projectRoot, strictClasspath)
+                    resolveProjectClasspath(projectRoot, strictClasspath, includeTestClasspath)
                 } else {
                     emptyList()
                 }
